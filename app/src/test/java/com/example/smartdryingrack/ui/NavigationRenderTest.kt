@@ -80,7 +80,7 @@ class NavigationRenderTest {
         capture("14-device-settings", "Device Settings")
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNode(hasText("Notification Settings") and hasClickAction()).performScrollTo().performClick()
-        compose.onNodeWithText("Notification sound").assertExists()
+        compose.onNodeWithText("Background monitoring").assertExists()
         capture("15-notification-settings", "Notification Settings")
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNode(hasText("Automation") and hasClickAction()).performScrollTo().performClick()

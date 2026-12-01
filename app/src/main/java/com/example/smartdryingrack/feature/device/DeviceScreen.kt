@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.smartdryingrack.core.designsystem.*
+import com.example.smartdryingrack.data.hardware.rest.DiscoveredRack
 import com.example.smartdryingrack.domain.model.ConnectionState
 import kotlinx.coroutines.delay
 
@@ -42,16 +43,20 @@ fun DeviceConnectionPanel(viewModel: DeviceViewModel = hiltViewModel()) {
     val message by viewModel.message.collectAsStateWithLifecycle()
     val validation by viewModel.validation.collectAsStateWithLifecycle()
     val attempts by viewModel.failedAttempts.collectAsStateWithLifecycle()
+    val search by viewModel.search.collectAsStateWithLifecycle()
     val context = LocalContext.current
     DeviceConnectionContent(connection, savedAddress, sensors?.timestamp, firmware, message, validation, attempts,
         onConnect = viewModel::connect, onDisconnect = viewModel::disconnect,
-        onWifiSettings = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) })
+        onWifiSettings = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
+        search = search, onFindRacks = viewModel::findRacks, onConnectFound = viewModel::connectTo)
 }
 
 @Composable
 fun DeviceConnectionContent(connection: ConnectionState, savedAddress: String, lastReading: Long?,
                             firmware: String?, message: String?, validation: String?, failedAttempts: Int,
-                            onConnect: (String) -> Unit, onDisconnect: () -> Unit, onWifiSettings: () -> Unit) {
+                            onConnect: (String) -> Unit, onDisconnect: () -> Unit, onWifiSettings: () -> Unit,
+                            search: RackSearch = RackSearch(), onFindRacks: (() -> Unit)? = null,
+                            onConnectFound: (DiscoveredRack) -> Unit = {}) {
     val focus = LocalFocusManager.current
     var address by rememberSaveable(savedAddress) { mutableStateOf(savedAddress) }
     var showHelp by rememberSaveable { mutableStateOf(false) }
@@ -112,12 +117,31 @@ fun DeviceConnectionContent(connection: ConnectionState, savedAddress: String, l
         Text("Connection settings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
             color = AppColors.TextPrimary)
         Spacer(Modifier.height(12.dp))
+        if (onFindRacks != null) {
+            OutlinedButton(onClick = onFindRacks, enabled = !search.searching && !connecting,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                if (search.searching) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                else Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp)); Text(if (search.searching) "Searching this Wi-Fi…" else "Find my rack")
+            }
+            search.found?.let { found ->
+                if (found.isEmpty()) Text("No rack found. Check that it is powered, on this Wi-Fi and running firmware with network discovery, or enter its address below.",
+                    color = AppColors.Warning, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
+                found.forEach { rack ->
+                    TextButton(onClick = { focus.clearFocus(); onConnectFound(rack) }, enabled = !connecting,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                        Text("Connect to ${rack.name} · ${rack.address.removePrefix("http://")}", modifier = Modifier.fillMaxWidth())
+                    }
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
         OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Rack address") },
             placeholder = { Text("http://192.168.1.50") }, singleLine = true, enabled = !connecting,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { if (address.isNotBlank() && !connecting) connect() }),
             isError = validation != null, modifier = Modifier.fillMaxWidth(),
-            supportingText = { Text(validation ?: "Use the current IP shown in the ESP32 Serial Monitor.") })
+            supportingText = { Text(validation ?: "Or use the current IP shown in the ESP32 Serial Monitor.") })
         if (edited) Text("New address · connect to save and verify it", color = AppColors.Warning,
             style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(12.dp))
@@ -147,7 +171,7 @@ fun DeviceConnectionContent(connection: ConnectionState, savedAddress: String, l
         Text("Connection guide", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
             color = AppColors.TextPrimary)
         Spacer(Modifier.height(8.dp))
-        Text("1. Power on the ESP32.\n2. Join the same Wi-Fi network on your phone.\n3. Enter the rack’s current address and connect.",
+        Text("1. Power on the ESP32.\n2. Join the same Wi-Fi network on your phone.\n3. Tap Find my rack, or enter the rack’s current address and connect.",
             color = AppColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
         Text("Local Wi-Fi works without internet. Keep the phone connected if Android warns that this network has no internet.",
             color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
@@ -157,7 +181,7 @@ fun DeviceConnectionContent(connection: ConnectionState, savedAddress: String, l
         if (showHelp) {
             Text("Firmware: ${firmware ?: "Not reported"}\nSaved address: ${savedAddress.ifBlank { "Not set" }}\nTransport: local Wi-Fi REST",
                 color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
-            Text("If the IP changes after a router or ESP32 restart, update it above. Guest Wi-Fi may block communication between devices. A connected rack does not guarantee that every lighting or sensor service is available.",
+            Text("If the IP changes after a router or ESP32 restart, the app searches for the rack automatically; you can also tap Find my rack or update the address above. Guest Wi-Fi may block communication between devices. A connected rack does not guarantee that every lighting or sensor service is available.",
                 color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
         }
     }

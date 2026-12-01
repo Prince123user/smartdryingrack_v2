@@ -4,7 +4,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -33,6 +38,7 @@ fun AutomationSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = 
             Text("Record dry and wet readings, then set the sensor threshold and polarity in the firmware. Rain protection stays enabled.",
                 style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
         }
+        WeatherForecastCard(viewModel)
         TextButton(onClick = { advanced = !advanced }, modifier = Modifier.fillMaxWidth()) {
             Text(if (advanced) "Hide advanced settings" else "Advanced settings")
         }
@@ -51,8 +57,54 @@ fun AutomationSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = 
                 Text("Requires a calibrated dryness sensor. The app never estimates readiness from invented readings.", color = AppColors.TextSecondary)
             }
             Spacer(Modifier.height(4.dp))
-            Text("Choose Auto or Manual and configure schedules in Controls. Phone automation runs only while this app process is alive. Rain safety, limit switches, motor timeout and emergency stop must also be enforced by firmware.",
+            Text("Choose Auto or Manual and configure schedules in Controls. Phone automation runs while the app or background monitoring is active. Rain safety, limit switches, motor timeout and emergency stop must also be enforced by firmware.",
                 style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+        }
+    }
+}
+
+@Composable
+private fun WeatherForecastCard(viewModel: SettingsViewModel) {
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val forecast by viewModel.forecast.collectAsStateWithLifecycle()
+    val problem by viewModel.forecastProblem.collectAsStateWithLifecycle()
+    val search by viewModel.locationSearch.collectAsStateWithLifecycle()
+    val focus = LocalFocusManager.current
+    var query by rememberSaveable { mutableStateOf("") }
+    val location = settings.weatherLocation
+    NeonToggleRow("Rain forecast", location?.let { "Open-Meteo forecast for ${it.name}" } ?: "Choose a place to use forecasts",
+        androidx.compose.material.icons.Icons.Outlined.Cloud, checked = settings.useWeather && location != null,
+        enabled = location != null, onChange = { enabled -> viewModel.update { it.copy(useWeather = enabled) } })
+    GlassCard(Modifier.fillMaxWidth()) {
+        Text("Forecast location", style = MaterialTheme.typography.titleMedium)
+        Text("In Auto mode, a likely-rain forecast retracts the rack early and skips scheduled extensions. Uses the Internet, not the rack's Wi-Fi.",
+            style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+        Spacer(Modifier.height(8.dp))
+        val submit = { focus.clearFocus(); viewModel.searchLocation(query) }
+        OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("City or town") },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { submit() }),
+            trailingIcon = {
+                if (search.searching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                else IconButton(onClick = submit, enabled = query.isNotBlank()) {
+                    Icon(androidx.compose.material.icons.Icons.Outlined.Search, contentDescription = "Search place")
+                }
+            })
+        search.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AppColors.Warning) }
+        search.results.forEach { place ->
+            TextButton(onClick = { query = ""; viewModel.chooseLocation(place) }, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
+                Text(place.name, modifier = Modifier.fillMaxWidth())
+            }
+        }
+        if (settings.useWeather && location != null) {
+            Spacer(Modifier.height(8.dp))
+            val current = forecast
+            Text(when {
+                current != null -> "${current.condition} · ${current.temperature.roundToInt()}°C · rain chance ${current.rainProbability}% in the next 3 hours"
+                else -> problem ?: "Loading forecast…"
+            }, style = MaterialTheme.typography.bodyMedium,
+                color = if (current == null && problem != null) AppColors.Warning else AppColors.TextPrimary)
         }
     }
 }

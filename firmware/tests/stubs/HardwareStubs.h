@@ -59,7 +59,7 @@ struct SerialClass {
  void print(float,int){} void println(){}
 };
 inline SerialClass Serial;
-struct WiFiClass {int status(){return WL_CONNECTED;} void mode(int){} void setAutoReconnect(bool){} void persistent(bool){} void begin(const char*,const char*){} void setHostname(const char*){} String localIP(){return "192.168.1.92";} void disconnect(bool,bool){}};
+struct WiFiClass {int status(){return WL_CONNECTED;} void mode(int){} void setAutoReconnect(bool){} void persistent(bool){} void begin(const char*,const char*){} void setHostname(const char*){} String localIP(){return "192.168.1.92";} String macAddress(){return "24:6F:28:AA:BB:CC";} void disconnect(bool,bool){}};
 inline WiFiClass WiFi;
 class WebServer {
 public:

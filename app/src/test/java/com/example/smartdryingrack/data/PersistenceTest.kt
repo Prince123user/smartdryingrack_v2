@@ -17,4 +17,8 @@ class PersistenceTest {
         assertEquals(events, decodeEvents(encodeEvents(events)))
         assertEquals(emptyList<RackEvent>(), decodeEvents(encodeEvents(emptyList())))
     }
+    @Test fun weatherLocationRoundTripPreservesCoordinates() {
+        val location = WeatherLocation("Quezon City, Metro Manila, Philippines", 14.6488, 121.0509)
+        assertEquals(location, decodeWeatherLocation(encodeWeatherLocation(location)))
+    }
 }

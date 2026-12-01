@@ -14,10 +14,15 @@ data class AutomationSettings(
     val rainAlerts: Boolean = true,
     val forecastAlerts: Boolean = true,
     val scheduleAlerts: Boolean = true,
+    val connectionAlerts: Boolean = true,
+    val backgroundMonitoring: Boolean = true,
+    val weatherLocation: WeatherLocation? = null,
     val darkTheme: Boolean = true,
     val deviceName: String = "Smart Drying Rack Pro",
     val firmwareVersion: String = "Unknown"
 )
+
+data class WeatherLocation(val name: String, val latitude: Double, val longitude: Double)
 
 data class RackSchedule(
     val enabled: Boolean = false,

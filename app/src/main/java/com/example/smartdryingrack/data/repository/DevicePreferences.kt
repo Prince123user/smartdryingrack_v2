@@ -13,9 +13,17 @@ class DevicePreferences @Inject constructor(@ApplicationContext context: Context
     private val prefs = context.getSharedPreferences("rack_device", Context.MODE_PRIVATE)
     private val _address = MutableStateFlow(prefs.getString("address", "") ?: "")
     val address = _address.asStateFlow()
-    fun saveAddress(value: String) {
+    private val _deviceId = MutableStateFlow(prefs.getString("deviceId", null))
+    /** The paired rack's advertised id, used to follow it across address changes. */
+    val deviceId = _deviceId.asStateFlow()
+
+    /** A null [deviceId] keeps the known id for the same address and forgets it for a new one. */
+    @Synchronized
+    fun saveAddress(value: String, deviceId: String? = null) {
         val normalized = normalizeRackUrl(value)
-        prefs.edit().putString("address", normalized).apply()
+        val id = deviceId ?: _deviceId.value.takeIf { normalized == _address.value }
+        prefs.edit().putString("address", normalized).putString("deviceId", id).apply()
         _address.value = normalized
+        _deviceId.value = id
     }
 }

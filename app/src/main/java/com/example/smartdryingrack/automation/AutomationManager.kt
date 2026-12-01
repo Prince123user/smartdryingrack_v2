@@ -1,6 +1,9 @@
 package com.example.smartdryingrack.automation
 
+import com.example.smartdryingrack.data.hardware.rest.RackRelocator
+import com.example.smartdryingrack.data.remote.FORECAST_LOOKAHEAD_MS
 import com.example.smartdryingrack.data.repository.EventLog
+import com.example.smartdryingrack.monitoring.RackNotifier
 import com.example.smartdryingrack.data.repository.TemperatureHistory
 import com.example.smartdryingrack.data.repository.RackRepository
 import com.example.smartdryingrack.data.repository.ScheduleRepository
@@ -29,7 +32,9 @@ class AutomationManager @Inject constructor(
     private val schedules: ScheduleRepository,
     private val weather: WeatherRepository,
     private val temperatureHistory: TemperatureHistory,
-    private val events: EventLog
+    private val events: EventLog,
+    private val notifier: RackNotifier,
+    private val relocator: RackRelocator
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val engine = DryingDecisionEngine()
@@ -44,6 +49,8 @@ class AutomationManager @Inject constructor(
     fun start() {
         if (started) return
         started = true
+        notifier.start(scope)
+        relocator.start(scope)
         scope.launch { rack.connect() }
         scope.launch {
             var previous = ConnectionState.OFFLINE
@@ -104,7 +111,7 @@ class AutomationManager @Inject constructor(
 
         val nowMs = System.currentTimeMillis()
         val probability = weather.forecast.value
-            ?.takeIf { s.useWeather && !it.isSimulated && it.forecastTime - nowMs in 0..FORECAST_WINDOW_MS }
+            ?.takeIf { s.useWeather && !it.isSimulated && it.forecastTime - nowMs in 0..FORECAST_LOOKAHEAD_MS }
             ?.rainProbability
 
         val decision = engine.decide(
@@ -130,9 +137,5 @@ class AutomationManager @Inject constructor(
             else -> Unit
         }
         lastWaitReason = if (decision.action == RackAction.WAIT) decision.reason else null
-    }
-
-    private companion object {
-        const val FORECAST_WINDOW_MS = 3 * 60 * 60 * 1000L
     }
 }

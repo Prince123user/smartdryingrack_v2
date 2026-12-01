@@ -3,6 +3,7 @@ package com.example.smartdryingrack.data.repository
 import android.content.Context
 import com.example.smartdryingrack.domain.model.AutomationSettings
 import com.example.smartdryingrack.domain.model.RackSchedule
+import com.example.smartdryingrack.domain.model.WeatherLocation
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +25,13 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         dryThresholdPercent = prefs.getInt("dryThreshold", 90),
         useWeather = prefs.getBoolean("useWeather", false),
         clothesDryAlert = prefs.getBoolean("clothesDryAlert", true),
+        pushNotifications = prefs.getBoolean("pushNotifications", true),
+        rainAlerts = prefs.getBoolean("rainAlerts", true),
+        forecastAlerts = prefs.getBoolean("forecastAlerts", true),
+        scheduleAlerts = prefs.getBoolean("scheduleAlerts", true),
+        connectionAlerts = prefs.getBoolean("connectionAlerts", true),
+        backgroundMonitoring = prefs.getBoolean("backgroundMonitoring", true),
+        weatherLocation = runCatching { prefs.getString("weatherLocation", null)?.let(::decodeWeatherLocation) }.getOrNull(),
         darkTheme = prefs.getBoolean("darkTheme", true),
         deviceName = prefs.getString("deviceName", "My drying rack") ?: "My drying rack"
     ))
@@ -36,9 +44,20 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         prefs.edit().putFloat("rainSensitivity", next.rainSensitivity)
             .putInt("dryThreshold", next.dryThresholdPercent).putBoolean("useWeather", next.useWeather)
             .putBoolean("clothesDryAlert", next.clothesDryAlert).putBoolean("darkTheme", next.darkTheme)
+            .putBoolean("pushNotifications", next.pushNotifications).putBoolean("rainAlerts", next.rainAlerts)
+            .putBoolean("forecastAlerts", next.forecastAlerts).putBoolean("scheduleAlerts", next.scheduleAlerts)
+            .putBoolean("connectionAlerts", next.connectionAlerts).putBoolean("backgroundMonitoring", next.backgroundMonitoring)
+            .putString("weatherLocation", next.weatherLocation?.let(::encodeWeatherLocation))
             .putString("deviceName", next.deviceName).apply()
         _settings.value = next
     }
+}
+
+fun encodeWeatherLocation(location: WeatherLocation): String = JSONObject()
+    .put("name", location.name).put("latitude", location.latitude).put("longitude", location.longitude).toString()
+
+fun decodeWeatherLocation(value: String): WeatherLocation = JSONObject(value).let {
+    WeatherLocation(it.getString("name"), it.getDouble("latitude"), it.getDouble("longitude"))
 }
 
 fun encodeSchedule(schedule: RackSchedule): String = JSONObject().apply {

@@ -105,6 +105,7 @@
 
 #include <WiFi.h>
 #include <WebServer.h>
+#include <ESPmDNS.h>
 #include <ESP32Servo.h>
 #include <DHT.h>
 #include <ArduinoJson.h>
@@ -623,12 +624,25 @@ void printDiagnostics() {
   Serial.print(" failures="); Serial.println(dhtReadFailures);
 }
 
+// Advertises _smartrack._tcp so the app can find the rack after a DHCP address change.
+// The MAC-based id lets the app reconnect only to the rack it was paired with.
+bool mdnsStarted = false;
+void startMdns() {
+  if (mdnsStarted) MDNS.end();
+  mdnsStarted = MDNS.begin("smart-drying-rack");
+  if (!mdnsStarted) { Serial.println("mDNS unavailable; connect with the IP address"); return; }
+  MDNS.addService("smartrack", "tcp", 80);
+  MDNS.addServiceTxt("smartrack", "tcp", "id", WiFi.macAddress().c_str());
+  MDNS.addServiceTxt("smartrack", "tcp", "fw", FIRMWARE_VERSION);
+}
+
 void updateWifi() {
   static bool wasConnected = false;
   if (WiFi.status() == WL_CONNECTED) {
     if (!wasConnected) {
       Serial.print("Device URL: http://");
       Serial.println(WiFi.localIP());
+      startMdns();
     }
     wasConnected = true;
     return;
