@@ -49,6 +49,7 @@ fun DeviceConnectionPanel(viewModel: DeviceViewModel = hiltViewModel()) {
         onConnect = viewModel::connect, onDisconnect = viewModel::disconnect,
         onWifiSettings = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
         search = search, onFindRacks = viewModel::findRacks, onConnectFound = viewModel::connectTo)
+    BluetoothPanel()
 }
 
 @Composable

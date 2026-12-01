@@ -59,7 +59,11 @@ struct SerialClass {
  void print(float,int){} void println(){}
 };
 inline SerialClass Serial;
-struct WiFiClass {int status(){return WL_CONNECTED;} void mode(int){} void setAutoReconnect(bool){} void persistent(bool){} void begin(const char*,const char*){} void setHostname(const char*){} String localIP(){return "192.168.1.92";} String macAddress(){return "24:6F:28:AA:BB:CC";} void disconnect(bool,bool){}};
+struct IPAddress { String text; String toString() const {return text;} };
+struct WiFiClass {int connected=WL_CONNECTED; std::string ssid, password; int begins=0;
+  int status(){return connected;} void mode(int){} void setAutoReconnect(bool){} void persistent(bool){}
+  void begin(const char* s,const char* p){ssid=s; password=p; begins++;} void setHostname(const char*){}
+  IPAddress localIP(){return {"192.168.1.92"};} String macAddress(){return "24:6F:28:AA:BB:CC";} void disconnect(bool,bool){}};
 inline WiFiClass WiFi;
 class WebServer {
 public:
@@ -77,13 +81,6 @@ public:
 class DHT {public:DHT(int,int){} void begin(){} float readHumidity(){return 64;} float readTemperature(){return 29.5;}};
 class ESP32PWM {public:static void allocateTimer(int){}};
 class Servo {public:bool attached(){return true;}int writes=0,angle=0;void setPeriodHertz(int){} void attach(int,int,int){} void write(int a){angle=a;writes++;}};
-class Preferences {
-public:
-  std::map<std::string,bool> values;
-  bool begin(const char*,bool){return true;}
-  bool getBool(const char* k,bool fallback){return values.count(k)?values[k]:fallback;}
-  size_t putBool(const char* k,bool v){values[k]=v;return 1;}
-};
 
 inline std::map<int, int> pwmChannels, pwmDuty, pwmFrequencies;
 inline int failedPwmPin = -1;

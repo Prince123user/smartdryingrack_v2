@@ -110,10 +110,29 @@
 #include <DHT.h>
 #include <ArduinoJson.h>
 #include <esp_system.h>
+#include <Preferences.h>
+#include <BLEDevice.h>
+#include <BLEServer.h>
+#include <BLESecurity.h>
+#include <BLE2902.h>
+#include <atomic>
 
 // ---------------------------- Wi-Fi ---------------------------------------
+// Optional: credentials sent from the app over Bluetooth are saved to flash
+// and take precedence. Leave the placeholders to set up Wi-Fi from the app.
 const char* WIFI_SSID = "REPLACE_WITH_WIFI_NAME";
 const char* WIFI_PASSWORD = "REPLACE_WITH_WIFI_PASSWORD";
+
+// ---------------------------- Bluetooth -----------------------------------
+// Six-digit passkey Android asks for when pairing. Change it before use;
+// anyone who knows it can control the rack and change its Wi-Fi.
+// Needs a larger app partition: Tools > Partition Scheme > "Huge APP".
+constexpr uint32_t BLE_PASSKEY = 482916;
+#define RACK_BLE_SERVICE_UUID "6e5a1000-3c1b-4b8e-9a2d-5f7c8e2a9b01"
+#define RACK_BLE_STATUS_UUID  "6e5a1001-3c1b-4b8e-9a2d-5f7c8e2a9b01"
+#define RACK_BLE_CONTROL_UUID "6e5a1002-3c1b-4b8e-9a2d-5f7c8e2a9b01"
+#define RACK_BLE_RESULT_UUID  "6e5a1003-3c1b-4b8e-9a2d-5f7c8e2a9b01"
+constexpr unsigned long BLE_STATUS_PERIOD_MS = 1000;
 
 // ---------------------------- Pin wiring -----------------------------------
 constexpr uint8_t RAIN_AO_PIN = 34;       // FC-37 AO, ADC input only
@@ -626,6 +645,36 @@ void printDiagnostics() {
 
 // Advertises _smartrack._tcp so the app can find the rack after a DHCP address change.
 // The MAC-based id lets the app reconnect only to the rack it was paired with.
+String wifiSsid;
+String wifiPassword;
+Preferences wifiStore;
+
+bool wifiConfigured() { return !wifiSsid.isEmpty() && wifiSsid != "REPLACE_WITH_WIFI_NAME"; }
+
+// Credentials saved over Bluetooth win over the compile-time ones.
+void loadWifiCredentials() {
+  wifiStore.begin("wifi", true);
+  wifiSsid = wifiStore.getString("ssid", WIFI_SSID);
+  wifiPassword = wifiStore.getString("password", WIFI_PASSWORD);
+  wifiStore.end();
+}
+
+void saveWifiCredentials(const String& ssid, const String& password) {
+  wifiStore.begin("wifi", false);
+  wifiStore.putString("ssid", ssid);
+  wifiStore.putString("password", password);
+  wifiStore.end();
+  wifiSsid = ssid;
+  wifiPassword = password;
+}
+
+void beginWifi() {
+  lastWifiAttemptAt = millis();
+  if (!wifiConfigured()) return; // Waiting for Wi-Fi setup from the app.
+  WiFi.disconnect(false, false);
+  WiFi.begin(wifiSsid.c_str(), wifiPassword.c_str());
+}
+
 bool mdnsStarted = false;
 void startMdns() {
   if (mdnsStarted) MDNS.end();
@@ -649,9 +698,7 @@ void updateWifi() {
   }
   wasConnected = false;
   if (millis() - lastWifiAttemptAt < WIFI_RETRY_PERIOD_MS) return;
-  lastWifiAttemptAt = millis();
-  WiFi.disconnect(false, false);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  beginWifi();
 }
 
 void handleOptions() { sendJson(204, "{}"); }
@@ -708,6 +755,8 @@ void handleStatus() {
   sendJson(200, body);
 }
 
+String executeCommand(const String& action);
+
 void handleCommand() {
   if (!server.hasArg("plain")) {
     sendError(400, "INVALID_REQUEST", "JSON request body is required");
@@ -733,6 +782,14 @@ void handleCommand() {
     return;
   }
 
+  String response = executeCommand(action);
+  int code = response.startsWith("{\"accepted\":true") ? 200 : 409;
+  cacheResponse(requestId, action, response, code);
+  sendJson(code, response);
+}
+
+// Shared by HTTP and Bluetooth so both apply the same movement safety checks.
+String executeCommand(const String& action) {
   String response;
   if (action == "STOP") {
     stopMotion();
@@ -758,9 +815,13 @@ void handleCommand() {
   } else {
     response = statusJson(false, "UNKNOWN_ACTION");
   }
-  int code = response.startsWith("{\"accepted\":true") ? 200 : 409;
-  cacheResponse(requestId, action, response, code);
-  sendJson(code, response);
+  return response;
+}
+
+void setOperatingMode(OperatingMode mode) {
+  operatingMode = mode;
+  dryTimerRunning = false;
+  if (!buzzerSoundEnabled()) stopBuzzer();
 }
 
 // Additive API: requires mobile app integration; settings reset on restart.
@@ -807,7 +868,7 @@ void handleSetConfig() {
       return;
     }
   }
-  if (obj["mode"].is<const char*>()) operatingMode = String(obj["mode"].as<const char*>()) == "AUTO" ? MODE_AUTO : MODE_MANUAL;
+  if (obj["mode"].is<const char*>()) setOperatingMode(String(obj["mode"].as<const char*>()) == "AUTO" ? MODE_AUTO : MODE_MANUAL);
   if (obj["rainProtectionEnabled"].is<bool>()) RAIN_PROTECTION_ENABLED = obj["rainProtectionEnabled"].as<bool>();
   if (obj["buzzerEnabled"].is<bool>()) BUZZER_ENABLED = obj["buzzerEnabled"].as<bool>();
   if (obj["buzzerOnMovement"].is<bool>()) BUZZER_ON_MOVEMENT = obj["buzzerOnMovement"].as<bool>();
@@ -1200,6 +1261,171 @@ void handleAppBuzzer() {
 
 void handleNotFound() { sendError(404, "NOT_FOUND", "Use /api/status, /api/commands or /api/config"); }
 
+// ---------------------------- Bluetooth LE ----------------------------------
+// One bonded phone at a time. Writes to CONTROL are JSON requests:
+//   {"requestId":"..","type":"command","action":"EXTEND|RETRACT|STOP"}
+//   {"requestId":"..","type":"mode","mode":"AUTO|MANUAL"}
+//   {"requestId":"..","type":"wifi","ssid":"..","password":".."}
+// RESULT notifies {"requestId":"..","accepted":bool[,"reason":".."]}.
+// STATUS is a compact status document, notified every second.
+BLECharacteristic* bleStatus = nullptr;
+BLECharacteristic* bleResult = nullptr;
+std::atomic<bool> bleConnected{false};
+// The BLE stack calls back on its own task; requests are handed to loop() so
+// motion and Wi-Fi changes never race the main sketch.
+std::atomic<bool> bleRequestPending{false};
+String bleRequestBody;
+unsigned long lastBleStatusAt = 0;
+
+String bleResultJson(const String& requestId, bool accepted, const char* reason = nullptr) {
+  JsonDocument doc;
+  doc["requestId"] = requestId;
+  doc["accepted"] = accepted;
+  if (reason != nullptr) doc["reason"] = reason;
+  String body;
+  serializeJson(doc, body);
+  return body;
+}
+
+String bleStatusJson() {
+  JsonDocument doc;
+  doc["state"] = stateName(rackState);
+  doc["mode"] = modeName();
+  doc["stopLatched"] = stopLatched;
+  doc["rainDetected"] = rainConfirmed;
+  doc["dhtValid"] = dhtReady();
+  if (dhtReady()) {
+    doc["temperature"] = roundf(temperatureC * 10) / 10;
+    doc["humidity"] = roundf(humidityPercent * 10) / 10;
+  } else {
+    doc["temperature"] = nullptr;
+    doc["humidity"] = nullptr;
+  }
+  doc["firmwareVersion"] = FIRMWARE_VERSION;
+  doc["deviceId"] = WiFi.macAddress();
+  bool online = WiFi.status() == WL_CONNECTED;
+  doc["wifiConfigured"] = wifiConfigured();
+  doc["wifiConnected"] = online;
+  if (wifiConfigured()) doc["wifiSsid"] = wifiSsid; else doc["wifiSsid"] = nullptr;
+  if (online) doc["ip"] = WiFi.localIP().toString(); else doc["ip"] = nullptr;
+  String body;
+  serializeJson(doc, body);
+  return body;
+}
+
+String handleBleRequest(const String& body) {
+  JsonDocument doc;
+  if (body.length() > 256 || deserializeJson(doc, body) || !doc.is<JsonObject>() ||
+      !doc["requestId"].is<const char*>() || !validLightToken(doc["requestId"].as<const char*>()) ||
+      !doc["type"].is<const char*>()) {
+    return bleResultJson("", false, "INVALID_REQUEST");
+  }
+  String requestId = doc["requestId"].as<const char*>();
+  String type = doc["type"].as<const char*>();
+  if (type == "command") {
+    if (!doc["action"].is<const char*>()) return bleResultJson(requestId, false, "INVALID_REQUEST");
+    String action = doc["action"].as<const char*>();
+    // Same cache as HTTP: a retried requestId never moves the rack twice.
+    CommandRecord* previous = cachedResponse(requestId);
+    String response;
+    if (previous != nullptr) {
+      response = previous->action == action ? previous->response : statusJson(false, "REQUEST_ID_CONFLICT");
+    } else {
+      response = executeCommand(action);
+      cacheResponse(requestId, action, response, response.startsWith("{\"accepted\":true") ? 200 : 409);
+    }
+    JsonDocument result;
+    deserializeJson(result, response);
+    return bleResultJson(requestId, result["accepted"].as<bool>(),
+        result["reason"].is<const char*>() ? result["reason"].as<const char*>() : nullptr);
+  }
+  if (type == "mode") {
+    String mode = doc["mode"].is<const char*>() ? doc["mode"].as<const char*>() : "";
+    if (mode != "AUTO" && mode != "MANUAL") return bleResultJson(requestId, false, "INVALID_MODE");
+    setOperatingMode(mode == "AUTO" ? MODE_AUTO : MODE_MANUAL);
+    return bleResultJson(requestId, true);
+  }
+  if (type == "wifi") {
+    if (!doc["ssid"].is<const char*>() || !doc["password"].is<const char*>()) return bleResultJson(requestId, false, "INVALID_WIFI");
+    String ssid = doc["ssid"].as<const char*>();
+    String password = doc["password"].as<const char*>();
+    // WPA2 passphrases are 8..63 characters; an empty password joins an open network.
+    if (ssid.isEmpty() || ssid.length() > 32 || (!password.isEmpty() && (password.length() < 8 || password.length() > 63))) {
+      return bleResultJson(requestId, false, "INVALID_WIFI");
+    }
+    saveWifiCredentials(ssid, password);
+    Serial.print("Wi-Fi set over Bluetooth: "); Serial.println(ssid);
+    beginWifi();
+    return bleResultJson(requestId, true);
+  }
+  return bleResultJson(requestId, false, "UNKNOWN_TYPE");
+}
+
+class RackBleServerCallbacks : public BLEServerCallbacks {
+  void onConnect(BLEServer*) override { bleConnected = true; }
+  void onDisconnect(BLEServer*) override { bleConnected = false; }
+};
+
+class RackBleControlCallbacks : public BLECharacteristicCallbacks {
+  void onWrite(BLECharacteristic* characteristic) override {
+    if (bleRequestPending) return; // Busy: the app times out and retries with the same requestId.
+    bleRequestBody = characteristic->getValue();
+    bleRequestPending = true;
+  }
+};
+
+void initBle() {
+  String mac = WiFi.macAddress();
+  String name = "SmartRack-" + mac.substring(12, 14) + mac.substring(15, 17);
+  BLEDevice::init(name);
+  BLEDevice::setMTU(517); // Status JSON exceeds the 20-byte default payload; the app requests 517 too.
+  BLESecurity* security = new BLESecurity();
+  security->setPassKey(true, BLE_PASSKEY);
+  security->setCapability(ESP_IO_CAP_OUT);
+  security->setAuthenticationMode(true, true, true);
+
+  BLEServer* bleServer = BLEDevice::createServer();
+  bleServer->setCallbacks(new RackBleServerCallbacks());
+  bleServer->advertiseOnDisconnect(true);
+  BLEService* service = bleServer->createService(RACK_BLE_SERVICE_UUID);
+  const uint16_t secured = ESP_GATT_PERM_READ_ENC_MITM | ESP_GATT_PERM_WRITE_ENC_MITM;
+  bleStatus = service->createCharacteristic(RACK_BLE_STATUS_UUID,
+      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY | BLECharacteristic::PROPERTY_READ_AUTHEN);
+  bleStatus->setAccessPermissions(secured);
+  bleStatus->addDescriptor(new BLE2902());
+  BLECharacteristic* control = service->createCharacteristic(RACK_BLE_CONTROL_UUID,
+      BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_AUTHEN);
+  control->setAccessPermissions(secured);
+  control->setCallbacks(new RackBleControlCallbacks());
+  bleResult = service->createCharacteristic(RACK_BLE_RESULT_UUID,
+      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY | BLECharacteristic::PROPERTY_READ_AUTHEN);
+  bleResult->setAccessPermissions(secured);
+  bleResult->addDescriptor(new BLE2902());
+  bleStatus->setValue(bleStatusJson());
+  service->start();
+
+  BLEAdvertising* advertising = BLEDevice::getAdvertising();
+  advertising->addServiceUUID(RACK_BLE_SERVICE_UUID);
+  advertising->setScanResponse(true);
+  BLEDevice::startAdvertising();
+  Serial.print("Bluetooth ready as "); Serial.print(name);
+  Serial.println(" (pair with the BLE_PASSKEY set in this sketch)");
+}
+
+void updateBle() {
+  if (bleStatus == nullptr) return;
+  if (bleRequestPending) {
+    String result = handleBleRequest(bleRequestBody);
+    bleRequestPending = false;
+    bleResult->setValue(result);
+    if (bleConnected) bleResult->notify();
+  }
+  if (millis() - lastBleStatusAt < BLE_STATUS_PERIOD_MS) return;
+  lastBleStatusAt = millis();
+  bleStatus->setValue(bleStatusJson());
+  if (bleConnected) bleStatus->notify();
+}
+
 void setup() {
   Serial.begin(115200);
   pinMode(BUZZER_PIN, OUTPUT);
@@ -1232,8 +1458,10 @@ void setup() {
   WiFi.setHostname("smart-drying-rack");
   WiFi.setAutoReconnect(true);
   WiFi.persistent(false);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  lastWifiAttemptAt = millis();
+  loadWifiCredentials();
+  if (!wifiConfigured()) Serial.println("Wi-Fi not set: use Bluetooth setup in the app");
+  beginWifi();
+  initBle();
 
   server.on("/api/status", HTTP_GET, handleStatus);
   server.on("/api/status", HTTP_OPTIONS, handleOptions);
@@ -1268,6 +1496,7 @@ void setup() {
 void loop() {
   server.handleClient();
   updateWifi();
+  updateBle();
   updateRain();
   updateDht();
   updateAutomation();

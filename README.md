@@ -44,13 +44,14 @@ Connection is considered online only after valid telemetry. Missing clothes-dry 
 - Actual alert/history timelines, a real notifications feed, saved light/dark selection and responsive sensor cards.
 - Android notifications for rain, clothes-dry, schedule/forecast and device alerts, each switchable in Notification Settings. A connection loss is announced only after one minute offline.
 - Optional background monitoring: a `connectedDevice` foreground service with a silent ongoing notification keeps polling, automation and alerts running when the app is closed.
+- Bluetooth LE: pair with the rack's passkey, set up its Wi-Fi from the phone, and keep status, Extend/Retract/Stop and Auto/Manual working nearby when Wi-Fi is down. Wi-Fi is used whenever it is online. See [Bluetooth and discovery](docs/ESP32_FIRMWARE.md#network-discovery-and-bluetooth-le) for the passkey and the required "Huge APP" partition scheme.
 - Open-Meteo rain forecast (no API key) for a place chosen in Automation settings. In Auto mode the peak rain probability over the next three hours can retract the rack early or skip a scheduled extension.
 
 Mode starts with a local Manual default, then follows confirmed device mode on compatible firmware. Auto/Manual changes are acknowledged through `/api/config`. New schedules are disabled until enabled. App automation runs while the app or background monitoring is alive and connected; firmware must independently implement rain, motor, limit-switch and emergency-stop protection.
 
 ## Current boundaries
 
-BLE/MQTT, Wi-Fi provisioning, remote push (outside the home network) and remote authentication are not implemented. The LAN API has no authentication. Background monitoring can still be paused by aggressive vendor battery savers or Doze. LAN HTTP is unencrypted and restricted by address validation to private IPv4 addresses; do not expose it to the public internet. Use HTTPS with trusted certificates for other hosts.
+MQTT, remote push (outside the home network) and remote authentication are not implemented. The LAN API has no authentication. Background monitoring can still be paused by aggressive vendor battery savers or Doze. LAN HTTP is unencrypted and restricted by address validation to private IPv4 addresses; do not expose it to the public internet. Use HTTPS with trusted certificates for other hosts.
 
 The REST adapter is tested against an HTTP test server. A Robolectric test launches the actual Android activity and exercises the primary navigation; rendered screenshots are written under `app/build/outputs/ui-screenshots/`. Physical ESP32 operation and on-device GPU rendering still need phone validation.
 
