@@ -14,6 +14,10 @@ inline DeserializationError deserializeJson(JsonDocument& doc, String& input) {
 inline DeserializationError deserializeJson(JsonDocument& doc, String&& input) {
   return ArduinoJson::deserializeJson(doc, input.value);
 }
+template <class Filter>
+inline DeserializationError deserializeJson(JsonDocument& doc, const String& input, Filter filter) {
+  return ArduinoJson::deserializeJson(doc, input.value, filter);
+}
 inline size_t serializeJson(const JsonDocument& doc, String& output) {
   std::string text;
   size_t count = ArduinoJson::serializeJson(doc, text);

@@ -11,7 +11,7 @@ void requestLight(int index, const char* id, bool power, int brightness, uint64_
   serializeJson(doc,server.body);handleAppLight(index);
 }
 int main(int argc, char** argv) {
-  setup();
+  setup(); server.requestHeaders["Authorization"]=(String("Bearer ")+apiToken).value;
   assert(server.routes.count("/api/lights0") && server.routes.count("/api/lights1"));
   assert(server.routes.count("/api/lights/zones/front1") && server.routes.count("/api/buzzer1"));
   assert(stopLatched==false && operatingMode==MODE_AUTO);

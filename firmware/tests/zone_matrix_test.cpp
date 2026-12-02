@@ -4,7 +4,7 @@
 #include <iostream>
 #include "../SmartDryingRack/SmartDryingRack.ino"
 int main() {
-  setup();
+  setup(); server.requestHeaders["Authorization"]=(String("Bearer ")+apiToken).value;
   String earliestRequest;
   for (unsigned zone = 0; zone < 6; ++zone) {
     unsigned step = 0;

@@ -19,7 +19,7 @@ JsonDocument request(const String& body) {
 int main() {
   setup();
   // Secure, passkey-protected service advertised under a MAC-derived name.
-  assert(BLEDevice::name == "SmartRack-BBCC" && BLESecurity::passkey == BLE_PASSKEY && BLESecurity::mitm);
+  assert(BLEDevice::name == "SmartRack-BBCC" && BLESecurity::passkey == blePasskey && blePasskey >= 100000 && blePasskey <= 999999 && BLESecurity::mitm);
   assert(BLEDevice::advertisingStarted && BLEDevice::advertising.serviceUuid == RACK_BLE_SERVICE_UUID);
   for (const char* uuid : {RACK_BLE_STATUS_UUID, RACK_BLE_CONTROL_UUID, RACK_BLE_RESULT_UUID}) {
     assert(characteristic(uuid)->permissions == (ESP_GATT_PERM_READ_ENC_MITM | ESP_GATT_PERM_WRITE_ENC_MITM));

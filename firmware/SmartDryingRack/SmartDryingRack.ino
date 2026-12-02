@@ -1,3 +1,16 @@
+/* Release 1.2.0: security, safety and connectivity.
+ * - Wi-Fi API token and Bluetooth passkey are random per device (Security.h);
+ *   every changing Wi-Fi request needs "Authorization: Bearer <token>".
+ *   The wildcard CORS headers are gone, so web pages cannot drive the rack.
+ * - Optional limit switches confirm the real rack position (LIMIT_SWITCHES_ENABLED).
+ * - Task watchdog restarts a hung sketch; boot always retracts first.
+ * - AUTO fail-safes: retract after a long DHT22 outage, and while a fresh
+ *   rain forecast says rain is likely (Forecast.h, fetched by the rack).
+ * - Rain board can be powered only while sampling (RAIN_POWER_PIN).
+ * - Over-the-air updates (RackOta.h), MQTT remote control and Home Assistant
+ *   discovery (RackMqtt.h). Sketch split into Lighting.h and BleLink.h.
+ * Needs the PubSubClient library and an OTA partition scheme; see docs/ESP32_FIRMWARE.md.
+ */
 /* Release 1.1.8: central buzzer pitch and approximate PWM loudness settings.
  * Checked tone output and failure reporting are retained.
  * AUTO requires sound; MANUAL retains its optional sound preference.
@@ -115,7 +128,13 @@
 #include <BLEServer.h>
 #include <BLESecurity.h>
 #include <BLE2902.h>
+#include <HTTPClient.h>
+#include <WiFiClientSecure.h>
+#include <ArduinoOTA.h>
+#include <PubSubClient.h>
+#include <esp_task_wdt.h>
 #include <atomic>
+#include <functional>
 
 // ---------------------------- Wi-Fi ---------------------------------------
 // Optional: credentials sent from the app over Bluetooth are saved to flash
@@ -124,10 +143,8 @@ const char* WIFI_SSID = "REPLACE_WITH_WIFI_NAME";
 const char* WIFI_PASSWORD = "REPLACE_WITH_WIFI_PASSWORD";
 
 // ---------------------------- Bluetooth -----------------------------------
-// Six-digit passkey Android asks for when pairing. Change it before use;
-// anyone who knows it can control the rack and change its Wi-Fi.
-// Needs a larger app partition: Tools > Partition Scheme > "Huge APP".
-constexpr uint32_t BLE_PASSKEY = 482916;
+// The six-digit pairing passkey is generated per device on first boot and
+// printed on the Serial Monitor (see Security.h).
 #define RACK_BLE_SERVICE_UUID "6e5a1000-3c1b-4b8e-9a2d-5f7c8e2a9b01"
 #define RACK_BLE_STATUS_UUID  "6e5a1001-3c1b-4b8e-9a2d-5f7c8e2a9b01"
 #define RACK_BLE_CONTROL_UUID "6e5a1002-3c1b-4b8e-9a2d-5f7c8e2a9b01"
@@ -141,6 +158,25 @@ constexpr bool USE_RAIN_DIGITAL_OUTPUT = false;
 constexpr uint8_t DHT_PIN = 4;
 constexpr uint8_t SERVO_PIN = 18;
 constexpr uint8_t BUZZER_PIN = 19;
+
+// Optional end-of-travel switches (normally open, switch to GND, internal
+// pull-ups). With them the rack reports its measured position, a move counts
+// as finished only when the switch closes, and a move that never reaches its
+// switch becomes an ERROR instead of an assumed success.
+#ifndef LIMIT_SWITCHES_ENABLED
+#define LIMIT_SWITCHES_ENABLED 0
+#endif
+constexpr uint8_t LIMIT_RETRACTED_PIN = 13;
+constexpr uint8_t LIMIT_EXTENDED_PIN = 14;
+constexpr bool LIMIT_ACTIVE_LOW = true;
+
+// Optional: power the FC-37 rain board from this GPIO only while sampling,
+// which greatly slows electrolytic corrosion of the plate. Wire the board's
+// VCC to this pin instead of 3.3 V (the board draws a few mA). -1 = always on.
+#ifndef RAIN_POWER_PIN
+#define RAIN_POWER_PIN -1
+#endif
+constexpr unsigned int RAIN_POWER_SETTLE_US = 2000;
 
 // ---------------------------- Calibration ----------------------------------
 // Start conservatively. Determine these values with the rack unloaded and
@@ -173,6 +209,12 @@ constexpr unsigned long SERVO_STEP_PERIOD_MS = 20;
 constexpr unsigned long WIFI_RETRY_PERIOD_MS = 30000;
 constexpr unsigned long BOOT_RETRACT_TIME_MS = 2500;
 constexpr unsigned long MAX_MOTION_TIME_MS = 15000;
+// The sketch restarts if loop() stalls this long (hardware task watchdog).
+constexpr uint32_t WATCHDOG_TIMEOUT_MS = 10000;
+constexpr uint16_t OTA_PORT = 3232;  // ArduinoOTA default; see RackOta.h.
+// AUTO fail-safe: retract an extended rack after the DHT22 has been
+// unavailable this long, because drying conditions can no longer be judged.
+constexpr unsigned long SENSOR_FAILSAFE_RETRACT_MS = 2UL * 60UL * 1000UL;
 
 // Adjust only after comparing against a trusted reference instrument.
 constexpr float TEMPERATURE_OFFSET_C = 0.0f;
@@ -200,7 +242,7 @@ static_assert(BUZZER_RETRACT_HZ >= 200 && BUZZER_RETRACT_HZ <= 5000 &&
     BUZZER_STARTUP_HZ >= 200 && BUZZER_STARTUP_HZ <= 5000 &&
     BUZZER_TEST_HZ >= 200 && BUZZER_TEST_HZ <= 5000,
     "Buzzer pitches must be 200..5000 Hz; check the actual buzzer specifications.");
-constexpr char FIRMWARE_VERSION[] = "1.1.8";
+constexpr char FIRMWARE_VERSION[] = "1.2.0";
 
 // Six SINGLE-COLOR house LEDs, with configured output/driver polarity.
 // GPIO -> driver input, NOT an unrestricted 5 V LED load. Use LED current limiting.
@@ -263,6 +305,12 @@ int motionStartAngle = RETRACT_ANGLE;
 bool bootRetraction = false;
 unsigned long motionStartedAt = 0;
 unsigned long motionDuration = 0;
+// Why the rack last started moving: BOOT, COMMAND, RAIN, AUTO_DRY, FORECAST, SENSOR_FAILSAFE.
+const char* motionReason = "BOOT";
+// Set when a move reached its angle but not its limit switch, or both switches closed.
+const char* positionFault = nullptr;
+bool faultDuringRetract = false;  // A failed retraction is not retried automatically.
+bool failSafeEnabled = true;
 
 float temperatureC = NAN;
 float humidityPercent = NAN;
@@ -328,10 +376,8 @@ String stateName(RackState state) {
 const char* modeName() { return operatingMode == MODE_AUTO ? "AUTO" : "MANUAL"; }
 
 void sendJson(int statusCode, const String& body) {
+  // No CORS headers: browsers must not let other web pages call the rack.
   server.sendHeader("Cache-Control", "no-store");
-  server.sendHeader("Access-Control-Allow-Origin", "*");
-  server.sendHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
-  server.sendHeader("Access-Control-Allow-Headers", "Content-Type");
   server.send(statusCode, "application/json", body);
 }
 
@@ -342,6 +388,32 @@ void sendError(int statusCode, const char* code, const char* message) {
   body += message;
   body += "\"}";
   sendJson(statusCode, body);
+}
+
+#include "Security.h"
+
+// ---------------------------- Watchdog --------------------------------------
+bool loopWatched = false;
+void watchLoop() {
+  if (loopWatched) return;
+  esp_task_wdt_config_t config = { WATCHDOG_TIMEOUT_MS, 0, true };
+  esp_task_wdt_reconfigure(&config);
+  loopWatched = esp_task_wdt_add(NULL) == ESP_OK;
+}
+void unwatchLoop() {
+  if (loopWatched) esp_task_wdt_delete(NULL);
+  loopWatched = false;
+}
+void feedWatchdog() { if (loopWatched) esp_task_wdt_reset(); }
+
+const char* resetReasonName() {
+  switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "POWER_ON";
+    case ESP_RST_TASK_WDT: return "WATCHDOG";
+    case ESP_RST_PANIC: return "CRASH";
+    case ESP_RST_BROWNOUT: return "BROWNOUT";
+    default: return "OTHER";
+  }
 }
 
 bool parseBody(JsonDocument& doc) {
@@ -472,6 +544,70 @@ void beginMotion(bool retract) {
   beep(retract ? BUZZER_RETRACT_HZ : BUZZER_EXTEND_HZ, 350); // Effective mode policy gates sound, never the legacy movement flag.
 }
 
+// Sets why the rack moves, for status, MQTT and diagnostics.
+void beginMotionFor(bool retract, const char* reason) {
+  motionReason = reason;
+  positionFault = nullptr;
+  faultDuringRetract = false;
+  beginMotion(retract);
+}
+
+bool limitActive(uint8_t pin) { return digitalRead(pin) == (LIMIT_ACTIVE_LOW ? LOW : HIGH); }
+bool positionMeasured() { return LIMIT_SWITCHES_ENABLED && positionFault == nullptr; }
+constexpr unsigned long LIMIT_CONFIRM_MS = 2000;
+
+// Safety retraction is attempted from any state that is not already in,
+// including an unconfirmed position, but never against a latched STOP or
+// without a working servo output.
+bool safetyRetractAllowed() {
+  if (stopLatched || !rackServo.attached()) return false;
+  if (rackState == ERROR_STATE) return positionFault != nullptr && !faultDuringRetract;
+  return rackState == EXTENDED || rackState == EXTENDING || rackState == STOPPED || rackState == UNKNOWN;
+}
+
+void setPositionFault(const char* fault) {
+  positionFault = fault;
+  moving = false;
+  bootRetraction = false;
+  rackState = ERROR_STATE;
+  stopBuzzer();
+  Serial.print("Position fault: "); Serial.println(fault);
+}
+
+// With limit switches, a move is complete only when its switch closes.
+// Returns true once confirmed; sets a position fault after the grace period.
+bool limitConfirmed(bool retracting, unsigned long elapsed, unsigned long expected) {
+  if (!LIMIT_SWITCHES_ENABLED) return true;
+  if (limitActive(retracting ? LIMIT_RETRACTED_PIN : LIMIT_EXTENDED_PIN)) return true;
+  if (elapsed >= expected + LIMIT_CONFIRM_MS) {
+    setPositionFault("LIMIT_NOT_REACHED");
+    faultDuringRetract = retracting;
+  }
+  return false;
+}
+
+// Idle position follows the switches, so a rack moved by hand is reported honestly.
+void updatePosition() {
+  if (!LIMIT_SWITCHES_ENABLED || moving) return;
+  const bool in = limitActive(LIMIT_RETRACTED_PIN);
+  const bool out = limitActive(LIMIT_EXTENDED_PIN);
+  if (in && out) {
+    if (positionFault == nullptr || strcmp(positionFault, "LIMIT_BOTH_ACTIVE") != 0) setPositionFault("LIMIT_BOTH_ACTIVE");
+    return;
+  }
+  if (rackState == ERROR_STATE) {
+    if (positionFault != nullptr && strcmp(positionFault, "LIMIT_BOTH_ACTIVE") == 0) {
+      positionFault = nullptr;   // Switch fault cleared; report what the switches show.
+      rackState = in ? RETRACTED : out ? EXTENDED : UNKNOWN;
+    }
+    return;
+  }
+  if (rackState == STOPPED) return;
+  if (in) rackState = RETRACTED;
+  else if (out) rackState = EXTENDED;
+  else if (rackState == RETRACTED || rackState == EXTENDED) rackState = UNKNOWN;
+}
+
 void beginBootRetraction() {
   // There is no position sensor. Move to the conservative angle immediately,
   // then expose RETRACTING until the configured travel window has elapsed.
@@ -482,6 +618,7 @@ void beginBootRetraction() {
   bootRetraction = true;
   motionStartedAt = millis();
   motionDuration = BOOT_RETRACT_TIME_MS;
+  motionReason = "BOOT";
   rackState = RETRACTING;
 }
 
@@ -500,9 +637,18 @@ void updateServo() {
   const unsigned long elapsed = now - motionStartedAt;
   if (bootRetraction) {
     if (elapsed >= BOOT_RETRACT_TIME_MS) {
+      if (!limitConfirmed(true, elapsed, BOOT_RETRACT_TIME_MS)) return;
       moving = false;
       bootRetraction = false;
       rackState = RETRACTED;  // Command estimate only.
+    }
+    return;
+  }
+  if (currentAngle == targetAngle && LIMIT_SWITCHES_ENABLED) {
+    // Servo is at its angle; only the switch confirmation is outstanding.
+    if (limitConfirmed(targetAngle == RETRACT_ANGLE, elapsed, motionDuration)) {
+      moving = false;
+      rackState = targetAngle == RETRACT_ANGLE ? RETRACTED : EXTENDED;
     }
     return;
   }
@@ -517,6 +663,7 @@ void updateServo() {
   currentAngle = motionStartAngle + (targetAngle >= motionStartAngle ? (int)travel : -(int)travel);
   rackServo.write(currentAngle);
   if (currentAngle == targetAngle) {
+    if (!limitConfirmed(targetAngle == RETRACT_ANGLE, elapsed, motionDuration)) return;
     moving = false;
     rackState = targetAngle == RETRACT_ANGLE ? RETRACTED : EXTENDED;
   }
@@ -559,13 +706,23 @@ int filterRainSample(int sample) {
 
 bool readRainWet() {
   if (USE_RAIN_DIGITAL_OUTPUT) {
+    if (RAIN_POWER_PIN >= 0) {
+      digitalWrite(RAIN_POWER_PIN, HIGH);
+      delayMicroseconds(RAIN_POWER_SETTLE_US);
+    }
     bool active = digitalRead(RAIN_DO_PIN) == (RAIN_DIGITAL_ACTIVE_LOW ? LOW : HIGH);
     lastRainRaw = digitalRead(RAIN_DO_PIN);
+    if (RAIN_POWER_PIN >= 0) digitalWrite(RAIN_POWER_PIN, LOW);
     lastRainFiltered = lastRainRaw;
     rainWet = active;
     return active;
   }
+  if (RAIN_POWER_PIN >= 0) {
+    digitalWrite(RAIN_POWER_PIN, HIGH);
+    delayMicroseconds(RAIN_POWER_SETTLE_US);
+  }
   lastRainRaw = analogRead(RAIN_AO_PIN);
+  if (RAIN_POWER_PIN >= 0) digitalWrite(RAIN_POWER_PIN, LOW);
   lastRainFiltered = filterRainSample(lastRainRaw);
   if (RAIN_WET_WHEN_ANALOG_BELOW) {
     if (!rainWet && lastRainFiltered <= RAIN_THRESHOLD) rainWet = true;
@@ -594,24 +751,38 @@ void updateRain() {
   if (RAIN_PROTECTION_ENABLED && rainConfirmed && !previousRainConfirmed) {
     Serial.println("Rain CONFIRMED: protection active if enabled");
     startBuzzerPattern(BUZZER_ALERT_HZ, 300, 200, 3, 3);
-    if (!stopLatched && (rackState == EXTENDED || rackState == EXTENDING || rackState == STOPPED)) beginMotion(true);
+    if (safetyRetractAllowed()) beginMotionFor(true, "RAIN");
   }
   if (!rainConfirmed && previousRainConfirmed) Serial.println("Rain cleared: waiting for stable dry period");
   previousRainConfirmed = rainConfirmed;
 }
 
+#include "Forecast.h"
+
+bool sensorFailsafeDue() {
+  if (dhtReady()) return false;
+  // Never valid since boot counts from boot.
+  return millis() - lastDhtSuccessAt >= SENSOR_FAILSAFE_RETRACT_MS;
+}
+
 void updateAutomation() {
+  if (RAIN_PROTECTION_ENABLED && rainConfirmed) {
+    dryTimerRunning = false;
+    if (safetyRetractAllowed()) beginMotionFor(true, "RAIN");
+    return;
+  }
   if (stopLatched || rackState == ERROR_STATE || !rackServo.attached()) {
     dryTimerRunning = false;
     return;
   }
-  if (RAIN_PROTECTION_ENABLED && rainConfirmed) {
-    dryTimerRunning = false;
-    if (rackState == EXTENDED || rackState == EXTENDING || rackState == STOPPED) beginMotion(true);
-    return;
+  // AUTO fail-safes: an outward rack comes in when conditions cannot be
+  // judged (sensor outage) or a fresh forecast says rain is likely.
+  if (operatingMode == MODE_AUTO && failSafeEnabled && (rackState == EXTENDED || rackState == EXTENDING || rackState == UNKNOWN)) {
+    if (forecastRainLikely()) { dryTimerRunning = false; beginMotionFor(true, "FORECAST"); return; }
+    if (sensorFailsafeDue()) { dryTimerRunning = false; beginMotionFor(true, "SENSOR_FAILSAFE"); return; }
   }
   // A single wet sample cancels dry readiness, before wet debounce completes.
-  bool ready = operatingMode == MODE_AUTO && !rainWet && !rainConfirmed &&
+  bool ready = operatingMode == MODE_AUTO && !rainWet && !rainConfirmed && !forecastRainLikely() &&
       clearReadings >= RAIN_CLEAR_READINGS && dhtReady() &&
       rackState == RETRACTED && !moving;
   if (!ready) { dryTimerRunning = false; return; }
@@ -620,7 +791,7 @@ void updateAutomation() {
     dryTimerRunning = true;
     Serial.println("AUTO: dry confirmed; extending in 10 seconds if conditions remain valid");
   } else if (millis() - dryStartedAt >= AUTO_EXTEND_DRY_DELAY_MS) {
-    beginMotion(false);
+    beginMotionFor(false, "AUTO_DRY");
   }
 }
 
@@ -683,6 +854,7 @@ void startMdns() {
   MDNS.addService("smartrack", "tcp", 80);
   MDNS.addServiceTxt("smartrack", "tcp", "id", WiFi.macAddress().c_str());
   MDNS.addServiceTxt("smartrack", "tcp", "fw", FIRMWARE_VERSION);
+  MDNS.enableArduino(OTA_PORT, true);  // Lets the Arduino IDE list the rack as a network port.
 }
 
 void updateWifi() {
@@ -701,8 +873,6 @@ void updateWifi() {
   beginWifi();
 }
 
-void handleOptions() { sendJson(204, "{}"); }
-
 void handleStatus() {
   // A failed DHT sample is deliberately unavailable rather than silently
   // presenting cached readings as current. Rain protection continues locally.
@@ -719,8 +889,10 @@ void handleStatus() {
     doc["dhtValid"] = false;
     doc["mode"] = modeName();
     doc["stopLatched"] = stopLatched;
-    doc["positionSource"] = "COMMAND_ESTIMATE";
-    doc["positionMeasured"] = false;
+    doc["positionSource"] = positionMeasured() ? "LIMIT_SWITCH" : "COMMAND_ESTIMATE";
+    doc["positionMeasured"] = positionMeasured();
+    doc["motionReason"] = motionReason;
+    if (positionFault != nullptr) doc["positionFault"] = positionFault;
     doc["rainProtectionEnabled"] = RAIN_PROTECTION_ENABLED;
     doc["rainRaw"] = lastRainRaw;
     JsonObject sensors = doc["sensors"].to<JsonObject>();
@@ -740,7 +912,11 @@ void handleStatus() {
   body += ",\"rainDetected\":" + String(rainConfirmed ? "true" : "false");
   body += ",\"clothesDryPercentage\":null";
   body += ",\"rainRaw\":" + String(lastRainRaw);
-  body += "},\"positionSource\":\"COMMAND_ESTIMATE\",\"positionMeasured\":false";
+  body += positionMeasured() ? "},\"positionSource\":\"LIMIT_SWITCH\",\"positionMeasured\":true"
+                              : "},\"positionSource\":\"COMMAND_ESTIMATE\",\"positionMeasured\":false";
+  body += ",\"motionReason\":\"" + String(motionReason) + "\"";
+  if (positionFault != nullptr) body += ",\"positionFault\":\"" + String(positionFault) + "\"";
+  if (forecastFresh()) body += ",\"forecastRainProbability\":" + String(forecastPeakProbability);
   body += ",\"mode\":\"" + String(modeName()) + "\"";
   body += ",\"rainProtectionEnabled\":" + String(RAIN_PROTECTION_ENABLED ? "true" : "false");
   body += ",\"rainRaw\":" + String(lastRainRaw);
@@ -799,7 +975,7 @@ String executeCommand(const String& action) {
     else if (rackState == RETRACTED && !moving) response = statusJson(false, "ALREADY_RETRACTED");
     else {
       stopLatched = false;
-      beginMotion(true);
+      beginMotionFor(true, "COMMAND");
       response = statusJson(true);
     }
   } else if (action == "EXTEND") {
@@ -809,7 +985,7 @@ String executeCommand(const String& action) {
     else if ((rackState == EXTENDED) && !moving) response = statusJson(false, "ALREADY_EXTENDED");
     else {
       stopLatched = false;
-      beginMotion(false);
+      beginMotionFor(false, "COMMAND");
       response = statusJson(true);
     }
   } else {
@@ -837,6 +1013,15 @@ void handleGetConfig() {
   doc["buzzerVolumePercent"] = BUZZER_VOLUME_PERCENT;
   doc["buzzerOnMovement"] = BUZZER_ON_MOVEMENT;
   doc["rainThreshold"] = RAIN_THRESHOLD;
+  doc["failSafeEnabled"] = failSafeEnabled;
+  if (forecastEnabled) {
+    doc["forecastLatitude"] = forecastLatitude;
+    doc["forecastLongitude"] = forecastLongitude;
+  } else {
+    doc["forecastLatitude"] = nullptr;
+    doc["forecastLongitude"] = nullptr;
+  }
+  doc["forecastRainThreshold"] = forecastRainThreshold;
   String body;
   serializeJson(doc, body);
   sendJson(200, body);
@@ -862,10 +1047,32 @@ void handleSetConfig() {
       valid = value.is<bool>();
     } else if (key == "rainThreshold") {
       valid = value.is<int>() && value.as<int>() >= RAIN_HYSTERESIS && value.as<int>() <= 4095 - RAIN_HYSTERESIS;
+    } else if (key == "failSafeEnabled") {
+      valid = value.is<bool>();
+    } else if (key == "forecastLatitude" || key == "forecastLongitude") {
+      valid = value.isNull() || value.is<float>();
+    } else if (key == "forecastRainThreshold") {
+      valid = value.is<int>() && value.as<int>() >= 1 && value.as<int>() <= 100;
     }
     if (!valid) {
       sendError(400, "INVALID_CONFIG", "Unknown setting or invalid value");
       return;
+    }
+  }
+  // Latitude and longitude change together: both numbers in range, or both null.
+  const bool forecastChange = obj.containsKey("forecastLatitude") || obj.containsKey("forecastLongitude");
+  float nextLatitude = NAN, nextLongitude = NAN;
+  if (forecastChange) {
+    const bool bothNull = obj["forecastLatitude"].isNull() && obj["forecastLongitude"].isNull() &&
+        obj.containsKey("forecastLatitude") && obj.containsKey("forecastLongitude");
+    if (!bothNull) {
+      nextLatitude = obj["forecastLatitude"].as<float>();
+      nextLongitude = obj["forecastLongitude"].as<float>();
+      if (!obj["forecastLatitude"].is<float>() || !obj["forecastLongitude"].is<float>() ||
+          !validForecastLocation(nextLatitude, nextLongitude)) {
+        sendError(400, "INVALID_CONFIG", "Send forecastLatitude -90..90 and forecastLongitude -180..180 together, or both null");
+        return;
+      }
     }
   }
   if (obj["mode"].is<const char*>()) setOperatingMode(String(obj["mode"].as<const char*>()) == "AUTO" ? MODE_AUTO : MODE_MANUAL);
@@ -876,12 +1083,23 @@ void handleSetConfig() {
     RAIN_THRESHOLD = obj["rainThreshold"].as<int>();
     wetReadings = clearReadings = 0;
   }
+  if (obj["failSafeEnabled"].is<bool>()) failSafeEnabled = obj["failSafeEnabled"].as<bool>();
+  if (forecastChange) {
+    forecastLatitude = nextLatitude;
+    forecastLongitude = nextLongitude;
+    forecastEnabled = validForecastLocation(nextLatitude, nextLongitude);
+    clearForecastResult();
+  }
+  if (obj["forecastRainThreshold"].is<int>()) forecastRainThreshold = obj["forecastRainThreshold"].as<int>();
+  if (forecastChange || obj["forecastRainThreshold"].is<int>()) saveForecastSettings();
   dryTimerRunning = false;
   if (!buzzerSoundEnabled()) stopBuzzer();
   handleGetConfig();
 }
 
 // Diagnostics remains available even if DHT22 has failed.
+void writeConnectivityDiagnostics(JsonDocument& doc);  // After the OTA and MQTT modules.
+
 void handleDiagnostics() {
   JsonDocument doc;
   doc["rainRaw"] = lastRainRaw;
@@ -917,6 +1135,23 @@ void handleDiagnostics() {
   doc["buzzerVolumePercent"] = BUZZER_VOLUME_PERCENT;
   doc["dryTimerRunning"] = dryTimerRunning;
   doc["dryDelayMs"] = AUTO_EXTEND_DRY_DELAY_MS;
+  doc["firmwareVersion"] = FIRMWARE_VERSION;
+  doc["resetReason"] = resetReasonName();
+  doc["watchdogActive"] = loopWatched;
+  doc["watchdogTimeoutMs"] = WATCHDOG_TIMEOUT_MS;
+  doc["uptimeMs"] = millis();
+  doc["motionReason"] = motionReason;
+  doc["failSafeEnabled"] = failSafeEnabled;
+  doc["rainPowerPin"] = RAIN_POWER_PIN;
+  JsonObject limits = doc["limitSwitches"].to<JsonObject>();
+  limits["enabled"] = (bool)LIMIT_SWITCHES_ENABLED;
+  if (LIMIT_SWITCHES_ENABLED) {
+    limits["retracted"] = limitActive(LIMIT_RETRACTED_PIN);
+    limits["extended"] = limitActive(LIMIT_EXTENDED_PIN);
+  }
+  if (positionFault != nullptr) limits["fault"] = positionFault; else limits["fault"] = nullptr;
+  writeForecastJson(doc["forecast"].to<JsonObject>());
+  writeConnectivityDiagnostics(doc);
   String body;
   serializeJson(doc, body);
   sendJson(200, body);
@@ -937,296 +1172,7 @@ void handleBuzzerTest() {
   sendJson(200, statusJson(true));
 }
 
-// ---------------------------- Lighting --------------------------------------
-uint8_t brightnessToDuty(uint8_t percent) {
-  return (uint8_t)(((uint16_t)percent * 255U + 50U) / 100U);
-}
-
-uint8_t houseLightOutputDuty(uint8_t index, bool power, uint8_t brightness) {
-  const uint8_t visibleDuty = power ? brightnessToDuty(brightness) : 0;
-  return HOUSE_LIGHT_ACTIVE_LOW_BY_ZONE[index] ? 255 - visibleDuty : visibleDuty;
-}
-
-int findHouseLight(const String& id) {
-  for (uint8_t i = 0; i < 6; ++i) if (id == HOUSE_LIGHT_IDS[i]) return i;
-  return -1;  // Includes "status": this indicator is never manually controllable.
-}
-
-bool applyHouseLight(uint8_t index, bool power, uint8_t brightness) {
-  if (index >= 6 || brightness > 100 || !houseLights[index].available) return false;
-  uint8_t duty = houseLightOutputDuty(index, power, brightness);
-  if (lightingVersion == MAX_LIGHT_VERSION) return false;
-  if (!ledcWrite(HOUSE_LIGHT_PINS[index], duty)) {
-    houseLights[index].available = false;
-    houseLights[index].revision = ++lightingVersion;
-    houseLights[index].lastRequestId = "";
-    return false;
-  }
-  houseLights[index].revision = ++lightingVersion;
-  houseLights[index].lastRequestId = ""; // Legacy writes invalidate prior app request identity.
-  houseLights[index].power = power;
-  houseLights[index].brightness = brightness;
-  return true;
-}
-
-void initLighting() {
-  for (uint8_t i = 0; i < 6; ++i) {
-    digitalWrite(HOUSE_LIGHT_PINS[i], HOUSE_LIGHT_ACTIVE_LOW_BY_ZONE[i] ? HIGH : LOW);
-    pinMode(HOUSE_LIGHT_PINS[i], OUTPUT);
-    houseLights[i].power = false;
-    houseLights[i].brightness = 100;
-    houseLights[i].available = ledcAttachChannel(HOUSE_LIGHT_PINS[i],
-        HOUSE_LIGHT_PWM_HZ, HOUSE_LIGHT_PWM_BITS, HOUSE_LIGHT_CHANNELS[i]);
-    if (houseLights[i].available) {
-      if (!ledcWrite(HOUSE_LIGHT_PINS[i], houseLightOutputDuty(i, false, 100))) houseLights[i].available = false;
-    }
-    if (!houseLights[i].available) {
-      Serial.print("House-light PWM initialization failed: ");
-      Serial.println(HOUSE_LIGHT_IDS[i]);
-    }
-  }
-  if (STATUS_RGB_ENABLED) {
-    const uint8_t pins[3] = {STATUS_RGB_RED_PIN, STATUS_RGB_GREEN_PIN, STATUS_RGB_BLUE_PIN};
-    for (uint8_t i = 0; i < 3; ++i) {
-      digitalWrite(pins[i], STATUS_RGB_COMMON_ANODE ? HIGH : LOW);
-      pinMode(pins[i], OUTPUT);
-    }
-  }
-}
-
-void updateStatusIndicator() {
-  // Independent automatic indicator. No house-light request reaches these pins.
-  // Priority: servo fault -> sensor fault -> rain -> STOP -> Wi-Fi -> starting
-  // -> moving -> extended/dry -> retracted/idle.
-  uint8_t red = 0, green = 0, blue = 0;
-  const char* reason;
-  if (rackState == ERROR_STATE || !rackServo.attached()) {
-    reason = "SERVO_ERROR"; red = 255; green = 255;
-  } else if (millis() >= SENSOR_PERIOD_MS && !dhtReady()) {
-    reason = "SENSOR_ERROR"; red = 255; green = 255;
-  } else if (rainConfirmed) {
-    reason = "RAIN_DETECTED"; red = 255;
-  } else if (stopLatched) {
-    reason = "STOPPED"; red = 255; green = 255;
-  } else if (WiFi.status() != WL_CONNECTED) {
-    reason = "WIFI_CONNECTING"; blue = 255;
-  } else if (rainWet) {
-    // Moisture has been sampled, but rain debounce has not yet confirmed it.
-    // Do not mislabel an extended rack as retracted during this transition.
-    reason = "RAIN_PENDING"; red = 255; green = 255;
-  } else if (moving || rackState == EXTENDING || rackState == RETRACTING) {
-    reason = "RACK_MOVING"; green = 255; blue = 255;
-  } else if (rackState == EXTENDED) {
-    reason = "DRY_EXTENDED"; green = 255;
-  } else if (rackState == RETRACTED) {
-    reason = "RETRACTED_IDLE"; red = green = blue = 255;
-  } else if (rackState == STOPPED) {
-    reason = "STOPPED"; red = 255; green = 255;
-  } else {
-    reason = "UNKNOWN_POSITION"; red = 255; green = 255;
-  }
-  bool changed = red != statusRed || green != statusGreen || blue != statusBlue || strcmp(reason, statusIndicatorReason) != 0;
-  if (changed && lightingVersion < MAX_LIGHT_VERSION) ++lightingVersion;
-  statusRed = red; statusGreen = green; statusBlue = blue;
-  statusIndicatorReason = reason;
-  static bool written = false;
-  if (STATUS_RGB_ENABLED && (changed || !written)) {
-    const bool activeLow = STATUS_RGB_COMMON_ANODE;
-    digitalWrite(STATUS_RGB_RED_PIN, (red > 0) != activeLow ? HIGH : LOW);
-    digitalWrite(STATUS_RGB_GREEN_PIN, (green > 0) != activeLow ? HIGH : LOW);
-    digitalWrite(STATUS_RGB_BLUE_PIN, (blue > 0) != activeLow ? HIGH : LOW);
-    written = true;
-  }
-}
-
-void handleGetLights() {
-  updateStatusIndicator();
-  JsonDocument doc;
-  doc["firmwareVersion"] = FIRMWARE_VERSION;
-  doc["settingsPersist"] = false;
-  // Add schema-2 fields without removing the uploaded sketch's legacy fields.
-  doc["schemaVersion"] = 2;
-  doc["deviceSession"] = lightingSession;
-  doc["stateVersion"] = lightingVersion;
-  JsonArray zones = doc["zones"].to<JsonArray>();
-  for (uint8_t i = 0; i < 6; ++i) {
-    JsonObject zone = zones.add<JsonObject>();
-    zone["id"] = HOUSE_LIGHT_IDS[i];
-    zone["power"] = houseLights[i].power;
-    zone["brightness"] = houseLights[i].brightness;
-    zone["available"] = houseLights[i].available;
-    zone["revision"] = houseLights[i].revision;
-    if (houseLights[i].lastRequestId.length()) zone["lastRequestId"] = houseLights[i].lastRequestId;
-    else zone["lastRequestId"] = nullptr;
-  }
-  if (STATUS_RGB_ENABLED) {
-    JsonObject actual = doc["indicator"].to<JsonObject>();
-    actual["id"] = "system_status";
-    actual["mode"] = "AUTOMATIC";
-    actual["power"] = true;
-    actual["brightness"] = 100; // Uploaded RGB implementation is digital ON/OFF per color.
-    actual["rgb"]["r"] = statusRed;
-    actual["rgb"]["g"] = statusGreen;
-    actual["rgb"]["b"] = statusBlue;
-    actual["meaning"] = statusIndicatorReason;
-    actual["description"] = statusIndicatorReason;
-    actual["pattern"] = "solid";
-  } else doc["indicator"] = nullptr; // Logical desired colors are not physical RGB state.
-  JsonArray lights = doc["lights"].to<JsonArray>();
-  for (uint8_t i = 0; i < 6; ++i) {
-    JsonObject light = lights.add<JsonObject>();
-    light["id"] = HOUSE_LIGHT_IDS[i];
-    light["power"] = houseLights[i].power;
-    light["brightness"] = houseLights[i].brightness;
-    light["available"] = houseLights[i].available;
-    light["type"] = "SINGLE_COLOR";
-    light["gpio"] = HOUSE_LIGHT_PINS[i];
-    light["activeLow"] = HOUSE_LIGHT_ACTIVE_LOW_BY_ZONE[i];
-    light["pwmDutyReadback"] = ledcRead(HOUSE_LIGHT_PINS[i]);
-    light["pwmFrequencyHz"] = ledcReadFreq(HOUSE_LIGHT_PINS[i]);
-    light["outputDuty"] = houseLightOutputDuty(i, houseLights[i].power, houseLights[i].brightness);
-  }
-  JsonObject indicator = doc["statusIndicator"].to<JsonObject>();
-  indicator["automatic"] = true;
-  indicator["hardwareEnabled"] = STATUS_RGB_ENABLED;
-  indicator["reason"] = statusIndicatorReason;
-  indicator["r"] = statusRed;
-  indicator["g"] = statusGreen;
-  indicator["b"] = statusBlue;
-  String body;
-  serializeJson(doc, body);
-  sendJson(200, body);
-}
-
-void handleSetLight() {
-  JsonDocument doc;
-  if (!parseBody(doc)) return;
-  JsonObject obj = doc.as<JsonObject>();
-  // Reject unknown fields, including color and attempts to alter the RGB status.
-  for (JsonPair pair : obj) {
-    String key = pair.key().c_str();
-    if (key != "id" && key != "power" && key != "brightness") {
-      sendError(400, "INVALID_LIGHT", "Only id, power and brightness are accepted");
-      return;
-    }
-  }
-  if (!obj["id"].is<const char*>()) {
-    sendError(400, "INVALID_LIGHT", "A house-light id is required");
-    return;
-  }
-  int index = findHouseLight(obj["id"].as<const char*>());
-  if (index < 0) {
-    sendError(400, "INVALID_LIGHT", "Use front, left, right, back, cr or balcony; status is automatic");
-    return;
-  }
-  bool hasPower = obj.containsKey("power");
-  bool hasBrightness = obj.containsKey("brightness");
-  if ((!hasPower && !hasBrightness) ||
-      (hasPower && !obj["power"].is<bool>()) ||
-      (hasBrightness && (!obj["brightness"].is<int>() ||
-          obj["brightness"].as<int>() < 0 || obj["brightness"].as<int>() > 100))) {
-    sendError(400, "INVALID_LIGHT", "Provide boolean power and/or integer brightness 0..100");
-    return;
-  }
-  bool power = hasPower ? obj["power"].as<bool>() : houseLights[index].power;
-  uint8_t brightness = hasBrightness ? obj["brightness"].as<int>() : houseLights[index].brightness;
-  if (!applyHouseLight((uint8_t)index, power, brightness)) {
-    sendError(503, "LIGHT_UNAVAILABLE", "House-light PWM initialization/write failed");
-    return;
-  }
-  handleGetLights();
-}
-
-
-// App-compatible additive API. IDs, revisions and session prevent stale/replayed changes.
-bool validLightToken(const char* value) {
-  if (!value || !*value || strlen(value) > 96) return false;
-  for (const char* c = value; *c; ++c) {
-    if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') ||
-          *c == '.' || *c == '_' || *c == '-')) return false;
-  }
-  return true;
-}
-// ArduinoJson keeps the last duplicate key. Reject duplicates in these flat app schemas.
-bool uniqueFlatFields(const String& body, size_t expected) {
-  bool quoted = false, escaped = false;
-  unsigned depth = 0;
-  size_t fields = 0;
-  for (unsigned i = 0; i < body.length(); ++i) {
-    char c = body[i];
-    if (quoted) {
-      if (escaped) escaped = false;
-      else if (c == '\\') escaped = true;
-      else if (c == '"') quoted = false;
-    } else if (c == '"') quoted = true;
-    else if (c == '{') ++depth;
-    else if (c == '}') --depth;
-    else if (c == ':' && depth == 1) ++fields;
-  }
-  return fields == expected;
-}
-struct LightCommandRecord {
-  String id, response;
-  uint8_t zone = 0;
-  bool power = false;
-  uint8_t brightness = 0;
-  uint64_t expectedRevision = 0;
-};
-LightCommandRecord lightCommands[32];
-uint8_t nextLightCommand = 0;
-void handleAppLight(uint8_t index) {
-  JsonDocument doc;
-  if (!parseBody(doc)) return;
-  JsonObject obj = doc.as<JsonObject>();
-  for (JsonPair pair : obj) {
-    String key = pair.key().c_str();
-    if (key != "requestId" && key != "deviceSession" && key != "expectedRevision" && key != "power" && key != "brightness") {
-      sendError(400, "INVALID_LIGHT", "Only requestId, deviceSession, expectedRevision, power and brightness are accepted"); return;
-    }
-  }
-  if (!uniqueFlatFields(server.arg("plain"), 5) || !obj["requestId"].is<const char*>() || !validLightToken(obj["requestId"].as<const char*>()) ||
-      !obj["deviceSession"].is<const char*>() || !validLightToken(obj["deviceSession"].as<const char*>()) ||
-      !obj["expectedRevision"].is<uint64_t>() || obj["expectedRevision"].as<uint64_t>() > MAX_LIGHT_VERSION ||
-      !obj["power"].is<bool>() || !obj["brightness"].is<int>() ||
-      obj["brightness"].as<int>() < 0 || obj["brightness"].as<int>() > 100) {
-    sendError(400, "INVALID_LIGHT", "Strict tokens, revision, boolean power and integer brightness 0..100 required"); return;
-  }
-  if (lightingSession != obj["deviceSession"].as<const char*>()) {
-    sendError(409, "SESSION_CHANGED", "Device restarted; fetch actual state"); return;
-  }
-  String id = obj["requestId"].as<const char*>();
-  bool power = obj["power"].as<bool>();
-  uint8_t brightness = obj["brightness"].as<int>();
-  uint64_t expected = obj["expectedRevision"].as<uint64_t>();
-  for (const auto& cached : lightCommands) {
-    if (cached.id == id) {
-      if (cached.zone != index || cached.power != power || cached.brightness != brightness || cached.expectedRevision != expected) {
-        sendError(409, "REQUEST_ID_REUSE", "Request ID already used for another setting"); return;
-      }
-      sendJson(200, cached.response); return;
-    }
-  }
-  if (houseLights[index].revision != expected) {
-    sendError(409, "REVISION_CONFLICT", "Zone changed; fetch actual state"); return;
-  }
-  if (!applyHouseLight(index, power, brightness)) {
-    sendError(503, "LIGHT_UNAVAILABLE", "PWM output unavailable; no success confirmed"); return;
-  }
-  houseLights[index].lastRequestId = id;
-  JsonDocument ack;
-  ack["accepted"] = true;
-  ack["requestId"] = id;
-  ack["zone"] = HOUSE_LIGHT_IDS[index];
-  ack["deviceSession"] = lightingSession;
-  ack["revision"] = houseLights[index].revision;
-  String response; serializeJson(ack, response);
-  auto& cached = lightCommands[nextLightCommand];
-  cached.id = id; cached.zone = index; cached.power = power; cached.brightness = brightness;
-  cached.expectedRevision = expected; cached.response = response;
-  nextLightCommand = (nextLightCommand + 1) % 32;
-  sendJson(200, response);
-}
-void handleReadOnlyIndicator() { sendError(403, "READ_ONLY_INDICATOR", "RGB status is automatic"); }
+#include "Lighting.h"
 
 // Preserve uploaded /api/config and /api/buzzer/test; add the existing Android toggle contract.
 void handleAppBuzzer() {
@@ -1259,178 +1205,36 @@ void handleAppBuzzer() {
   sendJson(200, response);
 }
 
-void handleNotFound() { sendError(404, "NOT_FOUND", "Use /api/status, /api/commands or /api/config"); }
+void handleNotFound() { sendError(404, "NOT_FOUND", "Use /api/status, /api/commands, /api/config or /api/diagnostics"); }
 
-// ---------------------------- Bluetooth LE ----------------------------------
-// One bonded phone at a time. Writes to CONTROL are JSON requests:
-//   {"requestId":"..","type":"command","action":"EXTEND|RETRACT|STOP"}
-//   {"requestId":"..","type":"mode","mode":"AUTO|MANUAL"}
-//   {"requestId":"..","type":"wifi","ssid":"..","password":".."}
-// RESULT notifies {"requestId":"..","accepted":bool[,"reason":".."]}.
-// STATUS is a compact status document, notified every second.
-BLECharacteristic* bleStatus = nullptr;
-BLECharacteristic* bleResult = nullptr;
-std::atomic<bool> bleConnected{false};
-// The BLE stack calls back on its own task; requests are handed to loop() so
-// motion and Wi-Fi changes never race the main sketch.
-std::atomic<bool> bleRequestPending{false};
-String bleRequestBody;
-unsigned long lastBleStatusAt = 0;
+#include "RackMqtt.h"
+#include "RackOta.h"
 
-String bleResultJson(const String& requestId, bool accepted, const char* reason = nullptr) {
-  JsonDocument doc;
-  doc["requestId"] = requestId;
-  doc["accepted"] = accepted;
-  if (reason != nullptr) doc["reason"] = reason;
-  String body;
-  serializeJson(doc, body);
-  return body;
+void writeConnectivityDiagnostics(JsonDocument& doc) {
+  JsonObject ota = doc["ota"].to<JsonObject>();
+  ota["started"] = otaStarted;
+  ota["inProgress"] = otaInProgress;
+  ota["errors"] = otaErrors;
+  doc["mqttEnabled"] = mqttSettings.enabled;
+  doc["mqttConnected"] = mqtt.connected();
 }
 
-String bleStatusJson() {
-  JsonDocument doc;
-  doc["state"] = stateName(rackState);
-  doc["mode"] = modeName();
-  doc["stopLatched"] = stopLatched;
-  doc["rainDetected"] = rainConfirmed;
-  doc["dhtValid"] = dhtReady();
-  if (dhtReady()) {
-    doc["temperature"] = roundf(temperatureC * 10) / 10;
-    doc["humidity"] = roundf(humidityPercent * 10) / 10;
-  } else {
-    doc["temperature"] = nullptr;
-    doc["humidity"] = nullptr;
-  }
-  doc["firmwareVersion"] = FIRMWARE_VERSION;
-  doc["deviceId"] = WiFi.macAddress();
-  bool online = WiFi.status() == WL_CONNECTED;
-  doc["wifiConfigured"] = wifiConfigured();
-  doc["wifiConnected"] = online;
-  if (wifiConfigured()) doc["wifiSsid"] = wifiSsid; else doc["wifiSsid"] = nullptr;
-  if (online) doc["ip"] = WiFi.localIP().toString(); else doc["ip"] = nullptr;
-  String body;
-  serializeJson(doc, body);
-  return body;
-}
-
-String handleBleRequest(const String& body) {
-  JsonDocument doc;
-  if (body.length() > 256 || deserializeJson(doc, body) || !doc.is<JsonObject>() ||
-      !doc["requestId"].is<const char*>() || !validLightToken(doc["requestId"].as<const char*>()) ||
-      !doc["type"].is<const char*>()) {
-    return bleResultJson("", false, "INVALID_REQUEST");
-  }
-  String requestId = doc["requestId"].as<const char*>();
-  String type = doc["type"].as<const char*>();
-  if (type == "command") {
-    if (!doc["action"].is<const char*>()) return bleResultJson(requestId, false, "INVALID_REQUEST");
-    String action = doc["action"].as<const char*>();
-    // Same cache as HTTP: a retried requestId never moves the rack twice.
-    CommandRecord* previous = cachedResponse(requestId);
-    String response;
-    if (previous != nullptr) {
-      response = previous->action == action ? previous->response : statusJson(false, "REQUEST_ID_CONFLICT");
-    } else {
-      response = executeCommand(action);
-      cacheResponse(requestId, action, response, response.startsWith("{\"accepted\":true") ? 200 : 409);
-    }
-    JsonDocument result;
-    deserializeJson(result, response);
-    return bleResultJson(requestId, result["accepted"].as<bool>(),
-        result["reason"].is<const char*>() ? result["reason"].as<const char*>() : nullptr);
-  }
-  if (type == "mode") {
-    String mode = doc["mode"].is<const char*>() ? doc["mode"].as<const char*>() : "";
-    if (mode != "AUTO" && mode != "MANUAL") return bleResultJson(requestId, false, "INVALID_MODE");
-    setOperatingMode(mode == "AUTO" ? MODE_AUTO : MODE_MANUAL);
-    return bleResultJson(requestId, true);
-  }
-  if (type == "wifi") {
-    if (!doc["ssid"].is<const char*>() || !doc["password"].is<const char*>()) return bleResultJson(requestId, false, "INVALID_WIFI");
-    String ssid = doc["ssid"].as<const char*>();
-    String password = doc["password"].as<const char*>();
-    // WPA2 passphrases are 8..63 characters; an empty password joins an open network.
-    if (ssid.isEmpty() || ssid.length() > 32 || (!password.isEmpty() && (password.length() < 8 || password.length() > 63))) {
-      return bleResultJson(requestId, false, "INVALID_WIFI");
-    }
-    saveWifiCredentials(ssid, password);
-    Serial.print("Wi-Fi set over Bluetooth: "); Serial.println(ssid);
-    beginWifi();
-    return bleResultJson(requestId, true);
-  }
-  return bleResultJson(requestId, false, "UNKNOWN_TYPE");
-}
-
-class RackBleServerCallbacks : public BLEServerCallbacks {
-  void onConnect(BLEServer*) override { bleConnected = true; }
-  void onDisconnect(BLEServer*) override { bleConnected = false; }
-};
-
-class RackBleControlCallbacks : public BLECharacteristicCallbacks {
-  void onWrite(BLECharacteristic* characteristic) override {
-    if (bleRequestPending) return; // Busy: the app times out and retries with the same requestId.
-    bleRequestBody = characteristic->getValue();
-    bleRequestPending = true;
-  }
-};
-
-void initBle() {
-  String mac = WiFi.macAddress();
-  String name = "SmartRack-" + mac.substring(12, 14) + mac.substring(15, 17);
-  BLEDevice::init(name);
-  BLEDevice::setMTU(517); // Status JSON exceeds the 20-byte default payload; the app requests 517 too.
-  BLESecurity* security = new BLESecurity();
-  security->setPassKey(true, BLE_PASSKEY);
-  security->setCapability(ESP_IO_CAP_OUT);
-  security->setAuthenticationMode(true, true, true);
-
-  BLEServer* bleServer = BLEDevice::createServer();
-  bleServer->setCallbacks(new RackBleServerCallbacks());
-  bleServer->advertiseOnDisconnect(true);
-  BLEService* service = bleServer->createService(RACK_BLE_SERVICE_UUID);
-  const uint16_t secured = ESP_GATT_PERM_READ_ENC_MITM | ESP_GATT_PERM_WRITE_ENC_MITM;
-  bleStatus = service->createCharacteristic(RACK_BLE_STATUS_UUID,
-      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY | BLECharacteristic::PROPERTY_READ_AUTHEN);
-  bleStatus->setAccessPermissions(secured);
-  bleStatus->addDescriptor(new BLE2902());
-  BLECharacteristic* control = service->createCharacteristic(RACK_BLE_CONTROL_UUID,
-      BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_WRITE_AUTHEN);
-  control->setAccessPermissions(secured);
-  control->setCallbacks(new RackBleControlCallbacks());
-  bleResult = service->createCharacteristic(RACK_BLE_RESULT_UUID,
-      BLECharacteristic::PROPERTY_READ | BLECharacteristic::PROPERTY_NOTIFY | BLECharacteristic::PROPERTY_READ_AUTHEN);
-  bleResult->setAccessPermissions(secured);
-  bleResult->addDescriptor(new BLE2902());
-  bleStatus->setValue(bleStatusJson());
-  service->start();
-
-  BLEAdvertising* advertising = BLEDevice::getAdvertising();
-  advertising->addServiceUUID(RACK_BLE_SERVICE_UUID);
-  advertising->setScanResponse(true);
-  BLEDevice::startAdvertising();
-  Serial.print("Bluetooth ready as "); Serial.print(name);
-  Serial.println(" (pair with the BLE_PASSKEY set in this sketch)");
-}
-
-void updateBle() {
-  if (bleStatus == nullptr) return;
-  if (bleRequestPending) {
-    String result = handleBleRequest(bleRequestBody);
-    bleRequestPending = false;
-    bleResult->setValue(result);
-    if (bleConnected) bleResult->notify();
-  }
-  if (millis() - lastBleStatusAt < BLE_STATUS_PERIOD_MS) return;
-  lastBleStatusAt = millis();
-  bleStatus->setValue(bleStatusJson());
-  if (bleConnected) bleStatus->notify();
-}
+#include "BleLink.h"
 
 void setup() {
   Serial.begin(115200);
+  Serial.print("Reset reason: "); Serial.println(resetReasonName());
   pinMode(BUZZER_PIN, OUTPUT);
   pinMode(RAIN_AO_PIN, INPUT);
   if (USE_RAIN_DIGITAL_OUTPUT) pinMode(RAIN_DO_PIN, INPUT);
+  if (RAIN_POWER_PIN >= 0) {
+    digitalWrite(RAIN_POWER_PIN, LOW);
+    pinMode(RAIN_POWER_PIN, OUTPUT);
+  }
+  if (LIMIT_SWITCHES_ENABLED) {
+    pinMode(LIMIT_RETRACTED_PIN, INPUT_PULLUP);
+    pinMode(LIMIT_EXTENDED_PIN, INPUT_PULLUP);
+  }
   analogReadResolution(12);
   analogSetPinAttenuation(RAIN_AO_PIN, ADC_11db);
 
@@ -1442,6 +1246,7 @@ void setup() {
     setServoError();
     Serial.println("Servo PWM attach failed");
   }
+  // Every boot, including a watchdog restart, starts by retracting.
   if (rackServo.attached()) beginBootRetraction();
   buzzerAvailable = ledcAttachChannel(BUZZER_PIN, BUZZER_STARTUP_HZ, 10, BUZZER_LEDC_CHANNEL);
   if (buzzerAvailable) {
@@ -1454,6 +1259,10 @@ void setup() {
       (unsigned long)esp_random(), (unsigned long)esp_random(), (unsigned long)esp_random());
   lightingSession = session;
 
+  loadSecurity();
+  loadForecastSettings();
+  loadMqttSettings();
+
   WiFi.mode(WIFI_STA);
   WiFi.setHostname("smart-drying-rack");
   WiFi.setAutoReconnect(true);
@@ -1463,46 +1272,49 @@ void setup() {
   beginWifi();
   initBle();
 
-  server.on("/api/status", HTTP_GET, handleStatus);
-  server.on("/api/status", HTTP_OPTIONS, handleOptions);
-  server.on("/api/commands", HTTP_POST, handleCommand);
-  server.on("/api/commands", HTTP_OPTIONS, handleOptions);
-  server.on("/api/config", HTTP_GET, handleGetConfig);
-  server.on("/api/config", HTTP_POST, handleSetConfig);
-  server.on("/api/config", HTTP_OPTIONS, handleOptions);
-  server.on("/api/diagnostics", HTTP_GET, handleDiagnostics);
-  server.on("/api/diagnostics", HTTP_OPTIONS, handleOptions);
-  server.on("/api/buzzer/test", HTTP_POST, handleBuzzerTest);
-  server.on("/api/buzzer/test", HTTP_OPTIONS, handleOptions);
-  server.on("/api/lights", HTTP_GET, handleGetLights);
-  server.on("/api/lights", HTTP_POST, handleSetLight);
-  server.on("/api/lights", HTTP_OPTIONS, handleOptions);
+  // Reads are open on the LAN (see REQUIRE_TOKEN_FOR_READS); every route that
+  // changes the rack needs the API token.
+  collectAuthHeader();
+  server.on("/api/status", HTTP_GET, readRoute(handleStatus));
+  server.on("/api/commands", HTTP_POST, requireToken(handleCommand));
+  server.on("/api/config", HTTP_GET, readRoute(handleGetConfig));
+  server.on("/api/config", HTTP_POST, requireToken(handleSetConfig));
+  server.on("/api/diagnostics", HTTP_GET, readRoute(handleDiagnostics));
+  server.on("/api/buzzer/test", HTTP_POST, requireToken(handleBuzzerTest));
+  server.on("/api/lights", HTTP_GET, readRoute(handleGetLights));
+  server.on("/api/lights", HTTP_POST, requireToken(handleSetLight));
   for (uint8_t i = 0; i < 6; ++i) {
     String path = String("/api/lights/zones/") + HOUSE_LIGHT_IDS[i];
-    server.on(path.c_str(), HTTP_POST, [i]() { handleAppLight(i); });
-    server.on(path.c_str(), HTTP_OPTIONS, handleOptions);
+    server.on(path.c_str(), HTTP_POST, requireToken([i]() { handleAppLight(i); }));
   }
   server.on("/api/lights/zones/system_status", HTTP_POST, handleReadOnlyIndicator);
-  server.on("/api/buzzer", HTTP_POST, handleAppBuzzer);
-  server.on("/api/buzzer", HTTP_OPTIONS, handleOptions);
+  server.on("/api/buzzer", HTTP_POST, requireToken(handleAppBuzzer));
+  server.on("/api/mqtt", HTTP_GET, requireToken(handleGetMqtt));
+  server.on("/api/mqtt", HTTP_POST, requireToken(handleSetMqtt));
   server.onNotFound(handleNotFound);
   server.begin();
-  Serial.println("SMART RACK 1.1.8 - APP COMPATIBLE LIGHTS AND STATUS FIXES");
+  Serial.print("SMART RACK "); Serial.println(FIRMWARE_VERSION);
   Serial.println("Smart Drying Rack API started; waiting for Wi-Fi");
   if (STATUS_RGB_ENABLED) Serial.println("RGB status enabled: common cathode/GND, R26 G32 B33, one resistor per color");
   else Serial.println("RGB status physical output disabled");
+  watchLoop();
 }
 
 void loop() {
+  feedWatchdog();
   server.handleClient();
   updateWifi();
+  updateOta();
   updateBle();
   updateRain();
   updateDht();
+  updatePosition();
   updateAutomation();
   updateServo();
   updateBuzzer();
   updateStatusIndicator();
+  updateForecast();
+  updateMqtt();
   printDiagnostics();
   delay(1);
 }
