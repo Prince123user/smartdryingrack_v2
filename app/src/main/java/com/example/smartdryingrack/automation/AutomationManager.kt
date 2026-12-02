@@ -18,6 +18,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
@@ -34,11 +36,16 @@ class AutomationManager @Inject constructor(
     private val temperatureHistory: TemperatureHistory,
     private val events: EventLog,
     private val notifier: RackNotifier,
-    private val relocator: RackRelocator
+    private val relocator: RackRelocator,
+    private val rackSettingsSync: RackSettingsSync
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val engine = DryingDecisionEngine()
     private val debouncer = RainDebouncer(required = 3)
+    private val estimator = DryingEstimator()
+    private val _likelyDry = MutableStateFlow(false)
+    /** True when the humidity estimate says the current load has probably dried (no moisture sensor). */
+    val likelyDry = _likelyDry.asStateFlow()
 
     private var started = false
     private var rainActive = false
@@ -51,6 +58,7 @@ class AutomationManager @Inject constructor(
         started = true
         notifier.start(scope)
         relocator.start(scope)
+        rackSettingsSync.start(scope)
         scope.launch { rack.connect() }
         scope.launch {
             var previous = ConnectionState.OFFLINE
@@ -77,6 +85,8 @@ class AutomationManager @Inject constructor(
                     rainActive = false
                     rack.setRainConfirmed(false)
                     lastTimestamp = null
+                    estimator.rackIn()
+                    _likelyDry.value = false
                 }
                 delay(1000)
             }
@@ -92,7 +102,7 @@ class AutomationManager @Inject constructor(
             return
         }
         sensorInvalidReported = false
-        if (newReading) temperatureHistory.record(data.timestamp, data.temperature)
+        if (newReading) temperatureHistory.record(data.timestamp, data.temperature, data.humidity)
 
         val s = settings.settings.value
         if (newReading) debouncer.onReading(data.rainDetected)
@@ -101,7 +111,11 @@ class AutomationManager @Inject constructor(
         rainActive = rainConfirmed
         rack.setRainConfirmed(rainConfirmed)
 
-        val dry = data.clothesDryPercentage?.let { engine.isDry(it, s.dryThresholdPercent) } ?: false
+        if (rack.rackState.value == RackState.EXTENDED) estimator.rackOut(data.timestamp) else estimator.rackIn()
+        if (newReading) estimator.add(DryingEstimator.Reading(data.timestamp, data.humidity, data.temperature))
+        val estimated = data.clothesDryPercentage == null && estimator.likelyDry(data.timestamp)
+        _likelyDry.value = estimated
+        val dry = data.clothesDryPercentage?.let { engine.isDry(it, s.dryThresholdPercent) } ?: estimated
         if (dry && !dryNotified && s.clothesDryAlert) {
             dryNotified = true
             events.record(EventType.CLOTHES_DRY)

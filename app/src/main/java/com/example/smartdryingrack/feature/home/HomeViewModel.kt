@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import com.example.smartdryingrack.automation.AutomationManager
 import javax.inject.Inject
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -37,8 +38,10 @@ data class HomeUiState(
 class HomeViewModel @Inject constructor(
     private val rack: RackRepository,
     weather: WeatherRepository,
-    settings: SettingsRepository
+    settings: SettingsRepository,
+    automation: AutomationManager
 ) : ViewModel() {
+    val likelyDry = automation.likelyDry
 
     private val _message = MutableStateFlow<String?>(null)
     val message = combine(_message, rack.modeMessage) { local, mode -> mode ?: local }

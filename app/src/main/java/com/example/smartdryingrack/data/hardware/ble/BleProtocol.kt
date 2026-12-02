@@ -49,11 +49,17 @@ fun parseBleStatus(body: String, receivedAt: Long): BleStatus {
     )
 }
 
-data class BleResult(val requestId: String, val accepted: Boolean, val reason: String?)
+/** [token] is present only in answers to token requests (firmware 1.2.0+). */
+data class BleResult(val requestId: String, val accepted: Boolean, val reason: String?, val token: String? = null)
 
 fun parseBleResult(body: String): BleResult = JSONObject(body).let {
-    BleResult(it.getString("requestId"), it.getBoolean("accepted"), it.nullableString("reason"))
+    BleResult(it.getString("requestId"), it.getBoolean("accepted"), it.nullableString("reason"),
+        if (it.has("token")) it.nullableString("token") else null)
 }
+
+/** Asks for the Wi-Fi access token; [rotate] replaces it, signing out every other phone. */
+fun tokenRequest(requestId: String, rotate: Boolean = false): String =
+    JSONObject().put("requestId", requestId).put("type", if (rotate) "rotateToken" else "token").toString()
 
 /** Firmware tokens allow letters, digits, '.', '_' and '-'. */
 fun newBleRequestId(): String = UUID.randomUUID().toString()

@@ -29,7 +29,11 @@ fun normalizeRackUrl(value: String): String {
 }
 
 data class RackSnapshot(val state: RackState, val sensors: SensorData, val firmware: String?,
-                        val buzzerEnabled: Boolean? = null, val rainRaw: Int? = null, val motionReason: String? = null, val mode: RackMode? = null, val stopLatched: Boolean? = null, val buzzerAutoRequired: Boolean? = null, val buzzerAvailable: Boolean? = null)
+                        val buzzerEnabled: Boolean? = null, val rainRaw: Int? = null, val motionReason: String? = null, val mode: RackMode? = null, val stopLatched: Boolean? = null, val buzzerAutoRequired: Boolean? = null, val buzzerAvailable: Boolean? = null,
+                        /** True when limit switches confirm the position (firmware 1.2.0+). */
+                        val positionMeasured: Boolean? = null,
+                        /** The rack's own fresh forecast peak, 0..100 (firmware 1.2.0+). */
+                        val forecastRainProbability: Int? = null)
 
 fun parseRackSnapshot(body: String, receivedAt: Long): RackSnapshot {
     val json = JSONObject(body)
@@ -59,12 +63,22 @@ fun parseRackSnapshot(body: String, receivedAt: Long): RackSnapshot {
     require(mode == null || mode is String && mode in setOf("AUTO", "MANUAL")) { "Invalid device mode." }
     val stop = json.opt("stopLatched").takeUnless { it == JSONObject.NULL }
     require(stop == null || stop is Boolean) { "Invalid STOP latch." }
+    val positionMeasured = json.opt("positionMeasured").takeUnless { it == JSONObject.NULL } as? Boolean
+    val forecast = (json.opt("forecastRainProbability") as? Number)?.toInt()?.takeIf { it in 0..100 }
     return RackSnapshot(state, data, json.optString("firmwareVersion").takeIf { it.isNotBlank() },
         buzzer as Boolean?, (raw as Number?)?.toInt(), json.optString("motionReason").takeIf { it.isNotBlank() },
-        (mode as String?)?.let(RackMode::valueOf), stop as Boolean?, autoBuzzer as Boolean?, availableBuzzer as Boolean?)
+        (mode as String?)?.let(RackMode::valueOf), stop as Boolean?, autoBuzzer as Boolean?, availableBuzzer as Boolean?,
+        positionMeasured, forecast)
 }
 
-class RackHttpException(val statusCode: Int) : IOException("Rack returned HTTP $statusCode.")
+open class RackHttpException(val statusCode: Int) : IOException("Rack returned HTTP $statusCode.")
+
+/** Firmware 1.2.0+ refuses changes without the rack's access token. */
+class RackUnauthorizedException : RackHttpException(401) {
+    override val message: String
+        get() = "The rack needs its access token. Connect over Bluetooth once (Settings → Device) " +
+            "or enter the token shown on the rack's Serial Monitor."
+}
 
 /** Never retries a motor command; firmware must deduplicate its requestId. */
 class RackApi(private val connectionFactory: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }) {
@@ -94,6 +108,30 @@ class RackApi(private val connectionFactory: (URL) -> HttpURLConnection = { it.o
         return mode
     }
 
+    /** Rack-side forecast (firmware 1.2.0+): null location turns it off. */
+    fun setForecast(baseUrl: String, latitude: Double?, longitude: Double?, thresholdPercent: Int) {
+        require(thresholdPercent in 1..100)
+        require((latitude == null) == (longitude == null))
+        val body = JSONObject()
+            .put("forecastLatitude", latitude ?: JSONObject.NULL)
+            .put("forecastLongitude", longitude ?: JSONObject.NULL)
+            .put("forecastRainThreshold", thresholdPercent)
+        val actual = JSONObject(request(baseUrl, "/api/config", body.toString()))
+        if (actual.optInt("forecastRainThreshold", -1) != thresholdPercent) {
+            throw IOException("The rack did not confirm its forecast settings. Update the ESP32 firmware to 1.2.0.")
+        }
+    }
+
+    /** Points the rack at the user's MQTT broker (firmware 1.2.0+). */
+    fun setMqtt(baseUrl: String, enabled: Boolean, host: String, port: Int, tls: Boolean, username: String, password: String) {
+        val body = JSONObject().put("enabled", enabled).put("host", host).put("port", port).put("tls", tls)
+            .put("username", username).put("password", password).toString()
+        val actual = JSONObject(request(baseUrl, "/api/mqtt", body))
+        if (actual.optBoolean("enabled") != enabled || actual.optString("host") != host) {
+            throw IOException("The rack did not confirm its MQTT settings.")
+        }
+    }
+
     internal fun request(baseUrl: String, path: String, body: String? = null): String {
         val connection = connectionFactory(URI(normalizeRackUrl(baseUrl) + path).toURL())
         try {
@@ -112,6 +150,7 @@ class RackApi(private val connectionFactory: (URL) -> HttpURLConnection = { it.o
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
             }
+            if (connection.responseCode == 401) throw RackUnauthorizedException()
             if (connection.responseCode !in 200..299) throw RackHttpException(connection.responseCode)
             return connection.inputStream.bufferedReader().use {
                 val buffer = CharArray(65537)

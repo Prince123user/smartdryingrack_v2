@@ -22,5 +22,7 @@ fun DeviceSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hilt
                 TextButton(onClick = { viewModel.update { it.copy(deviceName = name.trim()) } }, enabled = name.isNotBlank()) { Text("Save") }
             })
         DeviceConnectionPanel()
+        AccessTokenPanel()
+        RemoteAccessPanel()
     }
 }

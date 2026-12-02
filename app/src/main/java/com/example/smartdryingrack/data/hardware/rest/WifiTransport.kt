@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.LinkProperties
+import com.example.smartdryingrack.data.security.RackCredentials
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.callbackFlow
@@ -19,10 +20,18 @@ class RackWifiUnavailableException : IOException("Wi-Fi is unavailable. Reconnec
 
 /** Local racks can use Wi-Fi without Internet, even when mobile data is Android's default route. */
 @Singleton
-class WifiTransport @Inject constructor(@ApplicationContext context: Context) {
+class WifiTransport @Inject constructor(
+    @ApplicationContext context: Context,
+    private val credentials: RackCredentials
+) {
     private val connectivity = context.getSystemService(ConnectivityManager::class.java)
 
-    fun openConnection(url: URL): HttpURLConnection {
+    /** Every rack request carries the rack's access token (firmware 1.2.0+ requires it for changes). */
+    fun openConnection(url: URL): HttpURLConnection = openOnWifi(url).also { connection ->
+        credentials.apiToken.value?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
+    }
+
+    private fun openOnWifi(url: URL): HttpURLConnection {
         if (url.protocol == "https") return url.openConnection() as HttpURLConnection
         val networks = connectivity.allNetworks.filter { network ->
             connectivity.getNetworkCapabilities(network)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true

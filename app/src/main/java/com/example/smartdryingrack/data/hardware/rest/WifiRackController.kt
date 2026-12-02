@@ -56,6 +56,11 @@ class WifiRackController internal constructor(
     val rainRaw = _rainRaw.asStateFlow()
     private val _motionReason = MutableStateFlow<String?>(null)
     val motionReason = _motionReason.asStateFlow()
+    private val _positionMeasured = MutableStateFlow<Boolean?>(null)
+    val positionMeasured = _positionMeasured.asStateFlow()
+    private val _rackForecast = MutableStateFlow<Int?>(null)
+    /** Peak rain probability the rack itself is acting on, when it has a fresh forecast. */
+    val rackForecast = _rackForecast.asStateFlow()
     private val _requestedSession = MutableStateFlow<RackConnectionSession?>(null)
     val requestedSession = _requestedSession.asStateFlow()
     override val canAttemptStop: Boolean get() = requestedSession.value != null
@@ -111,6 +116,8 @@ class WifiRackController internal constructor(
                         _buzzerAvailable.value = snapshot.buzzerAvailable
                         _rainRaw.value = snapshot.rainRaw
                         _motionReason.value = snapshot.motionReason
+                        _positionMeasured.value = snapshot.positionMeasured
+                        _rackForecast.value = snapshot.forecastRainProbability
                         _message.value = null
                         _failedAttempts.value = 0
                         connection.value = ConnectionState.ONLINE
@@ -149,7 +156,29 @@ class WifiRackController internal constructor(
         _buzzerAvailable.value = null
         _rainRaw.value = null
         _motionReason.value = null
+        _positionMeasured.value = null
+        _rackForecast.value = null
     }
+
+    /** Runs one confirmed settings request on the current connection. */
+    private suspend fun <T> settingsChange(what: String, block: (String) -> T): T = withContext(Dispatchers.IO) {
+        check(connection.value == ConnectionState.ONLINE) { "Connect the rack over Wi-Fi before changing its $what." }
+        val session = generation
+        val address = activeAddress
+        settingsRequest.withLock {
+            check(session == generation && connection.value == ConnectionState.ONLINE) { "Connection changed before the $what could be sent." }
+            block(address).also {
+                if (session != generation) throw IOException("Connection changed; the $what could not be confirmed.")
+            }
+        }
+    }
+
+    /** Gives the rack its own forecast location so AUTO keeps using it without the phone. */
+    suspend fun setForecast(latitude: Double?, longitude: Double?, thresholdPercent: Int) =
+        settingsChange("forecast settings") { api.setForecast(it, latitude, longitude, thresholdPercent) }
+
+    suspend fun setMqtt(enabled: Boolean, host: String, port: Int, tls: Boolean, username: String, password: String) =
+        settingsChange("remote access settings") { api.setMqtt(it, enabled, host, port, tls, username, password) }
 
     override suspend fun setDeviceMode(mode: RackMode) = withContext(Dispatchers.IO) {
         check(connection.value == ConnectionState.ONLINE && deviceMode.value != null) { "Connect the rack before changing its device mode." }

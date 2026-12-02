@@ -20,13 +20,15 @@ import kotlin.math.roundToInt
 fun HomeRoute(onConnect: () -> Unit = {}, onControl: () -> Unit = {}, onHouseLights: () -> Unit = {}, viewModel: HomeViewModel = hiltViewModel()) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val message by viewModel.message.collectAsStateWithLifecycle()
-    HomeScreen(state, onConnect, onControl, viewModel::retract, message, viewModel::setAutoMode, onHouseLights)
+    val likelyDry by viewModel.likelyDry.collectAsStateWithLifecycle()
+    HomeScreen(state, onConnect, onControl, viewModel::retract, message, viewModel::setAutoMode, onHouseLights, likelyDry)
 }
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(state: HomeUiState, onConnect: () -> Unit = {}, onControl: () -> Unit = {},
-               onRetract: () -> Unit = {}, message: String? = null, onAutoModeChange: ((Boolean) -> Unit)? = null, onHouseLights: () -> Unit = {}) {
+               onRetract: () -> Unit = {}, message: String? = null, onAutoModeChange: ((Boolean) -> Unit)? = null, onHouseLights: () -> Unit = {},
+               likelyDry: Boolean = false) {
     val sensors = state.sensorData?.takeIf { it.isValid }
     val online = state.connection == ConnectionState.ONLINE
     ScreenColumn {
@@ -65,6 +67,12 @@ fun HomeScreen(state: HomeUiState, onConnect: () -> Unit = {}, onControl: () -> 
                 Spacer(Modifier.height(8.dp))
                 LinearProgressIndicator(progress = { sensors.clothesDryPercentage / 100f }, modifier = Modifier.fillMaxWidth())
                 Text("Measured target: ${state.dryThreshold}%", style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+            }
+        } else if (likelyDry && online) {
+            GlassCard(Modifier.fillMaxWidth(), AppColors.Success) {
+                Text("Clothes are probably dry", fontWeight = FontWeight.SemiBold, color = AppColors.TextPrimary)
+                Text("Humidity at the rack has levelled off for 30 minutes. This is an estimate from the air, not a measurement of the clothes.",
+                    style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
             }
         }
     }

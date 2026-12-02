@@ -8,6 +8,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -36,22 +37,38 @@ fun HistoryRoute(viewModel: HistoryViewModel = hiltViewModel()) {
 @Composable
 fun HistoryScreen(state: HistoryUiState) {
     val context = LocalContext.current
-    var week by rememberSaveable { mutableStateOf(false) }
-    val start = if (week) System.currentTimeMillis() - 7 * 24 * 60 * 60 * 1000L
-        else LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    // 0 = today, 1 = last 7 days, 2 = last 30 days.
+    var range by rememberSaveable { mutableStateOf(0) }
+    val day = 24 * 60 * 60 * 1000L
+    val start = when (range) {
+        1 -> System.currentTimeMillis() - 7 * day
+        2 -> System.currentTimeMillis() - 30 * day
+        else -> LocalDate.now().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    }
     val points = state.temperatures.filter { it.timestamp >= start }
     ScreenColumn {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NeonAction("Today", Icons.Outlined.Today, { week = false }, modifier = Modifier.weight(1f),
-                accent = if (!week) AppColors.Primary else AppColors.TextSecondary)
-            NeonAction("Week", Icons.Outlined.DateRange, { week = true }, modifier = Modifier.weight(1f),
-                accent = if (week) AppColors.Primary else AppColors.TextSecondary)
+            listOf("Today" to Icons.Outlined.Today, "Week" to Icons.Outlined.DateRange, "Month" to Icons.Outlined.CalendarMonth)
+                .forEachIndexed { index, (label, icon) ->
+                    NeonAction(label, icon, { range = index }, modifier = Modifier.weight(1f),
+                        accent = if (range == index) AppColors.Primary else AppColors.TextSecondary)
+                }
         }
         RackHero(com.example.smartdryingrack.domain.model.RackState.UNKNOWN, showPosition = false)
         Text("Temperature (°C)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         TemperatureChart(points)
-        Text("Measurements are saved every five minutes while the app is connected.",
+        Text("Measurements are saved every five minutes while the app is connected and kept for 90 days.",
             style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+        Text("Last 30 days", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MonthStat("Rain saves", state.month.rainRetractions, Modifier.weight(1f))
+            MonthStat("Auto moves", state.month.automaticMoves, Modifier.weight(1f))
+            MonthStat("Dry loads", state.month.dryLoads, Modifier.weight(1f))
+        }
+        state.month.averageDryingMinutes?.let { minutes ->
+            Text("Average time from extending to dry: ${minutes / 60} h ${minutes % 60} min",
+                style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+        }
         Text("Rack activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         if (state.recent.isEmpty()) NeonFeatureRow("No activity yet", "Connect your rack to start its local timeline.", Icons.Outlined.History)
         state.recent.take(100).forEach { event ->
@@ -60,6 +77,14 @@ fun HistoryScreen(state: HistoryUiState) {
                     accent = event.type.severity.color())
             }
         }
+    }
+}
+
+@Composable
+private fun MonthStat(label: String, value: Int, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value.toString(), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = AppColors.Primary)
+        Text(label, style = MaterialTheme.typography.labelSmall, color = AppColors.TextSecondary)
     }
 }
 

@@ -13,6 +13,7 @@ import org.mockito.Mockito.*
 import org.mockito.ArgumentCaptor
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import com.example.smartdryingrack.data.security.RackCredentials
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -23,7 +24,7 @@ class WifiTransportTest {
     private fun transport(manager: ConnectivityManager): WifiTransport {
         val context = mock(Context::class.java)
         `when`(context.getSystemService(ConnectivityManager::class.java)).thenReturn(manager)
-        return WifiTransport(context)
+        return WifiTransport(context, RackCredentials(org.robolectric.RuntimeEnvironment.getApplication()))
     }
 
     @Test fun localRackUsesWifiWithoutInternetEvenWhenCellularIsDefault() {

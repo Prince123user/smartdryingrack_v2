@@ -9,6 +9,7 @@ internal fun connectionFailureMessage(error: Exception): String = when (error) {
     is RackWifiUnavailableException -> "Wi-Fi is unavailable. Join the same Wi-Fi network as your rack. Internet access is not required."
     is SocketTimeoutException, is ConnectException -> "The rack did not respond. Check its power and current IP address, and keep both devices on the same Wi-Fi."
     is RackHttpException -> when (error.statusCode) {
+        401 -> error.message ?: "The rack needs its access token."
         503 -> "The ESP32 responded, but its status service is unavailable. Check the sensor diagnostics and firmware Serial Monitor."
         404 -> "The device responded, but its rack status endpoint was not found. Check the address and compatible firmware."
         else -> "The device responded with HTTP ${error.statusCode}. Check its firmware status service."

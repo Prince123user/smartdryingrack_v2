@@ -11,17 +11,23 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.example.smartdryingrack"
+        // Unique store identity. Changing it installs as a separate app: uninstall
+        // any 0.2.x build (applicationId com.example.smartdryingrack) first.
+        applicationId = "io.github.prince123user.smartdryingrack"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     testOptions { unitTests.isIncludeAndroidResources = true }
 
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -32,7 +38,10 @@ android {
 }
 
 // Hilt supports kapt directly; avoid its legacy dependency on the KSP Gradle task API.
-kapt { correctErrorTypes = true }
+kapt {
+    correctErrorTypes = true
+    arguments { arg("room.schemaLocation", "$projectDir/schemas") }
+}
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.06.00"))
@@ -51,6 +60,15 @@ dependencies {
     implementation("com.google.dagger:hilt-android:2.51.1")
     kapt("com.google.dagger:hilt-compiler:2.51.1")
     implementation("androidx.hilt:hilt-navigation-compose:1.2.0")
+
+    // Longer drying history and statistics.
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    kapt("androidx.room:room-compiler:2.6.1")
+    // Rack access token and MQTT password are kept encrypted at rest.
+    implementation("androidx.security:security-crypto:1.0.0")
+    // Remote control away from home through the user's MQTT broker.
+    implementation("org.eclipse.paho:org.eclipse.paho.client.mqttv3:1.2.5")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.14.1")

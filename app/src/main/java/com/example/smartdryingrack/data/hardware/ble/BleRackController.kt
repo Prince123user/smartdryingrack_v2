@@ -22,6 +22,8 @@ import androidx.core.content.ContextCompat
 import com.example.smartdryingrack.data.hardware.DeviceRackSettings
 import com.example.smartdryingrack.data.hardware.RackController
 import com.example.smartdryingrack.data.repository.DevicePreferences
+import com.example.smartdryingrack.data.security.RackCredentials
+import com.example.smartdryingrack.data.security.normalizeApiToken
 import com.example.smartdryingrack.domain.model.ConnectionState
 import com.example.smartdryingrack.domain.model.RackMode
 import com.example.smartdryingrack.domain.model.RackState
@@ -78,7 +80,8 @@ private class GattEvent(val status: Int, val value: ByteArray? = null)
 @Singleton
 class BleRackController @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val preferences: DevicePreferences
+    private val preferences: DevicePreferences,
+    private val credentials: RackCredentials
 ) : RackController, DeviceRackSettings {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val bluetooth = context.getSystemService(BluetoothManager::class.java)
@@ -191,6 +194,8 @@ class BleRackController @Inject constructor(
         enableNotifications(g, status)
         enableNotifications(g, result)
         gattOp { read(g, status) }.value?.let(::onStatus)
+        // The bonded link is the trusted channel for the Wi-Fi access token.
+        if (credentials.apiToken.value == null) scope.launch { runCatching { fetchApiToken(rotate = false) } }
         // Firmware notifies status every second; silence means the link is stale.
         while (!disconnected.isCompleted) {
             delay(2_000)
@@ -269,6 +274,7 @@ class BleRackController @Inject constructor(
         _stopLatched.value = status.stopLatched
         _rackWifi.value = status.wifi
         _deviceId.value = status.deviceId
+        status.deviceId?.let(credentials::rememberDeviceId)
         if (connection.value != ConnectionState.ONLINE) _message.value = null
         connection.value = ConnectionState.ONLINE
     }
@@ -352,6 +358,20 @@ class BleRackController @Inject constructor(
         wifiCredentialProblem(ssid, password)?.let { throw IllegalArgumentException(it) }
         val result = request { wifiRequest(it, ssid, password) }
         if (!result.accepted) throw IOException("Rack rejected the Wi-Fi settings (${result.reason ?: "unknown reason"}).")
+    }
+
+    /**
+     * Reads the rack's Wi-Fi access token over the encrypted bond and saves it.
+     * Firmware older than 1.2.0 answers UNKNOWN_TYPE and needs no token.
+     */
+    suspend fun fetchApiToken(rotate: Boolean) {
+        val result = request { tokenRequest(it, rotate) }
+        if (!result.accepted) {
+            if (result.reason == "UNKNOWN_TYPE") return
+            throw IOException("Rack refused the access-token request.")
+        }
+        val token = result.token?.let(::normalizeApiToken) ?: throw IOException("Rack sent an invalid access token.")
+        credentials.saveApiToken(token)
     }
 
     /** Racks advertising the drying-rack service nearby, until cancelled. */
