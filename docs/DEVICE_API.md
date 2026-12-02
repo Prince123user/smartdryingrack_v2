@@ -2,7 +2,19 @@
 
 The Android app now uses Wi-Fi REST by default. It never connects to the mock controller. Since no existing firmware API specification was supplied, this is the implemented integration contract; adjust the adapter if your firmware uses different routes or fields.
 
-Connect the phone and ESP32 to the same Wi-Fi network. In Connection, enter a base address such as `http://192.168.1.50` and tap **Save and connect**. Connection is considered online only after a valid status response. The address survives app restarts. Plain HTTP is accepted only for private IPv4 addresses; use HTTPS with a trusted certificate for other hosts. Redirects are rejected. Credentials in URLs are rejected. LAN HTTP is unencrypted and unauthenticated: do not expose this API through port forwarding. Authenticated remote access is not implemented.
+Connect the phone and ESP32 to the same Wi-Fi network. In Connection, enter a base address such as `http://192.168.1.50` and tap **Save and connect**. Connection is considered online only after a valid status response. The address survives app restarts. Plain HTTP is accepted only for private IPv4 addresses; use HTTPS with a trusted certificate for other hosts. Redirects are rejected. Credentials in URLs are rejected. LAN HTTP is unencrypted: do not expose this API through port forwarding. For access away from home use the MQTT link instead (see [firmware 1.2.0](ESP32_FIRMWARE.md#release-120)).
+
+## Authentication (firmware 1.2.0+)
+
+Every request that changes the rack (`POST /api/commands`, `/api/config`, `/api/buzzer`, `/api/buzzer/test`, `/api/lights`, `/api/lights/zones/{id}`, and both `GET`/`POST /api/mqtt`) needs:
+
+```text
+Authorization: Bearer <32-hex-character rack token>
+```
+
+Without it the rack answers `401 {"error":"UNAUTHORIZED"}` and does nothing. The token is generated per rack on first boot. The app receives it over the encrypted Bluetooth bond (`{"type":"token"}` on the CONTROL characteristic) or from the user, who copies it from the Serial Monitor. Reads stay open unless `REQUIRE_TOKEN_FOR_READS` is set. The rack sends no CORS headers, so browsers block other web pages from calling it.
+
+Status gains `motionReason`, `positionFault` (when set), a measured `positionSource: "LIMIT_SWITCH"` with limit switches fitted, and `forecastRainProbability` while the rack holds a fresh forecast.
 
 ## Status
 

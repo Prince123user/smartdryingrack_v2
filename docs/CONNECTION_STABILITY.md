@@ -47,6 +47,5 @@ Physical signal quality, power stability, actual firmware installation, Android 
 Run software verification from the repository root:
 
 ```bash
-source /workspace/.cloud-tools/activate.sh
-cloud_gradle :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```

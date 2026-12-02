@@ -1,4 +1,77 @@
-# ESP32 firmware 1.1.2 — merged from the uploaded working sketch
+# ESP32 firmware
+
+Current release: **1.2.0** (security, safety and connectivity). The 1.1.x notes further down still describe the rack, lighting and buzzer behaviour, which 1.2.0 keeps.
+
+## Release 1.2.0
+
+**Before uploading:** install the extra library **PubSubClient 2.8** and choose **Tools → Partition Scheme → "Minimal SPIFFS (1.9MB APP with OTA/190KB SPIFFS)"**. The previous "Huge APP" scheme still works, but has no room for over-the-air updates. The sketch is now split into several files in `firmware/SmartDryingRack/` (`Security.h`, `Lighting.h`, `BleLink.h`, `Forecast.h`, `RackMqtt.h`, `RackOta.h`); keep them together and open the folder, not a single file.
+
+**This build has been host-simulated, not compiled for the ESP32 in this repository's working environment and not tested on hardware.** The GitHub Actions job `firmware-esp32` compiles it for the real board on every push; check that it is green before flashing.
+
+### Access token and pairing passkey
+
+- On first boot the rack generates a random **API token** (32 hex characters) and a random six-digit **Bluetooth passkey**, saves both in flash and prints them on the Serial Monitor (115200 baud). No two racks share them and they are no longer in the source code. Set `BLE_PASSKEY_OVERRIDE` in `Security.h` only if you cannot use the Serial Monitor.
+- Every Wi-Fi request that changes something needs `Authorization: Bearer <token>`. Reads (`/api/status`, `/api/config`, `/api/diagnostics`, `/api/lights`) stay open on the home network so the app can find the rack; set `REQUIRE_TOKEN_FOR_READS` to protect them as well.
+- The app 0.3.0 fetches the token over the encrypted, passkey-bonded Bluetooth link the first time it connects. Without Bluetooth, type the token from the Serial Monitor into **Settings → Device → Rack access token**. **New token** (app) or `{"type":"rotateToken"}` (Bluetooth) replaces it and signs out every other phone.
+- The wildcard CORS headers are gone, so a web page open in the phone's browser can no longer send commands to the rack.
+- The Wi-Fi password and token travel only over the encrypted Bluetooth bond (all characteristics require an encrypted, MITM-protected link).
+
+Command-line example:
+
+```bash
+curl -X POST -H "Authorization: Bearer YOUR_TOKEN" -H "Content-Type: application/json" \
+  -d '{"requestId":"test-1","action":"RETRACT"}' http://RACK-IP/api/commands
+```
+
+### Limit switches (optional, recommended)
+
+Fit two normally-open end-of-travel switches (microswitches or reed switches): **retracted → GPIO13**, **extended → GPIO14**, each switching to GND (internal pull-ups are used). Then set `#define LIMIT_SWITCHES_ENABLED 1`.
+
+- A move is complete only when its switch closes. If the servo reaches its angle but the switch does not close within 2 s, the rack reports `ERROR` with `positionFault: LIMIT_NOT_REACHED` instead of assuming success.
+- Status reports `positionSource: LIMIT_SWITCH` and `positionMeasured: true`. A rack moved by hand is reported where it really is.
+- Both switches closed at once is reported as `LIMIT_BOTH_ACTIVE` (wiring fault).
+- Rain still tries to retract after a failed extension, but a failed retraction is not retried in a loop; a manual Retract recovers once the obstruction is cleared.
+
+### Watchdog and fail-safes
+
+- The ESP32 task watchdog restarts the sketch if the main loop stalls for 10 s. Every boot, including a watchdog restart, retracts first. `/api/diagnostics` shows `resetReason` (`POWER_ON`, `WATCHDOG`, `CRASH`, `BROWNOUT`) and `uptimeMs`.
+- In AUTO, an extended rack is retracted if the DHT22 has been unavailable for 2 minutes (drying conditions can no longer be judged), or if a fresh rain forecast says rain is likely. Rain now also retracts a rack whose position is `UNKNOWN`. `POST /api/config {"failSafeEnabled":false}` turns the AUTO fail-safes off.
+- Status and MQTT report `motionReason`: `BOOT`, `COMMAND`, `RAIN`, `AUTO_DRY`, `FORECAST` or `SENSOR_FAILSAFE`.
+
+### Rain forecast on the rack
+
+The rack fetches the Open-Meteo forecast itself (no API key), so AUTO keeps reacting to forecasts when no phone is nearby. The app 0.3.0 sends the location chosen in **Settings → Automation** automatically. By hand:
+
+```text
+POST /api/config  {"forecastLatitude":14.6,"forecastLongitude":121.0,"forecastRainThreshold":60}
+POST /api/config  {"forecastLatitude":null,"forecastLongitude":null}     (off)
+```
+
+It fetches every 15 minutes and trusts a result for 60 minutes. A failed or stale forecast never blocks anything; the rain sensor stays the primary protection.
+
+### Longer-lasting rain sensor
+
+FC-37 plates corrode quickly when powered all the time. Wire the rain board's VCC to a spare GPIO (for example GPIO15) instead of 3.3 V and set `#define RAIN_POWER_PIN 15`: the board is then powered for 2 ms around each sample (under 1 % of the time). A capacitive rain sensor with an analog output also works on GPIO34 with the same threshold calibration and does not corrode at all.
+
+### Over-the-air updates
+
+Once the rack is on Wi-Fi it appears in the Arduino IDE under **Tools → Port → Network ports** as `smart-drying-rack`. Upload as usual; the IDE asks for a password, which is the **API token**. During the upload (about 30 s) the main loop does not run: the rack stops any movement, holds its position and rain protection pauses, so update while it is dry. It reboots and retracts afterwards.
+
+### MQTT remote access and Home Assistant
+
+Point the rack at your own MQTT broker (the app's **Remote access** panel does this when the rack is on home Wi-Fi):
+
+```text
+POST /api/mqtt  {"enabled":true,"host":"xxxx.s1.eu.hivemq.cloud","port":8883,"tls":true,"username":"rack","password":"..."}
+```
+
+Topics use `smartrack/<MAC without colons>/…`: `state` (retained JSON), `availability` (`online`/`offline`), `command` (`EXTEND`, `RETRACT`, `STOP`, or `{"requestId","action"}`), `result`, and `mode/set` (`AUTO`/`MANUAL`). MQTT commands go through the same rain/sensor safety checks and request-id replay protection as Wi-Fi and Bluetooth.
+
+Home Assistant's MQTT integration discovers the rack automatically: a cover (extend/retract/stop), temperature and humidity sensors, a rain sensor and an Auto-mode switch.
+
+Use a broker that requires a username and password, and TLS for any broker on the internet: anyone who can publish to the command topic can move the rack. TLS trusts the ISRG Root X1 (Let's Encrypt) certificate in `RackMqtt.h`, which covers HiveMQ Cloud and most self-hosted brokers; replace `MQTT_CA_CERT` for a broker whose certificate chains to another root.
+
+## Release 1.1.2 — merged from the uploaded working sketch
 
 `firmware/SmartDryingRack/SmartDryingRack.ino` is the complete updated sketch, based on the supplied **SmartDryingRack_complete.ino** (lighting version 1.1.0 / rack revision 1.0.2). The original uploaded file is unchanged. Repository Wi-Fi literals are placeholders; enter your own credentials locally before uploading and never commit them.
 
@@ -36,23 +109,14 @@ Software PWM duty confirms a commanded electrical output, not measured illuminat
 
 ## Build and upload
 
-Pinned validation target: Arduino-ESP32 **3.0.7**, board **ESP32 Dev Module**, Flash Mode **DIO**; ESP32Servo **3.0.6**, DHT sensor library **1.4.6**, Adafruit Unified Sensor **1.1.15**, ArduinoJson **7.4.2**.
+Pinned validation target: Arduino-ESP32 **3.0.7**, board **ESP32 Dev Module**, Flash Mode **DIO**, Partition Scheme **Minimal SPIFFS (1.9MB APP with OTA)**; ESP32Servo **3.0.6**, DHT sensor library **1.4.6**, Adafruit Unified Sensor **1.1.15**, ArduinoJson **7.4.2**, PubSubClient **2.8** (1.2.0+).
 
 Open the sketch folder in Arduino IDE, install those versions, configure your own 2.4 GHz Wi-Fi SSID/password and upload to the correct board/port. Back up the currently working flashed source and local calibration first. Keep the mechanism clear: the firmware retracts during startup. Initial calibration must be tested unloaded before attaching the servo to the mechanism.
 
 CLI equivalent:
 
 ```bash
-arduino-cli compile --fqbn esp32:esp32:esp32:FlashMode=dio --jobs 4 firmware/SmartDryingRack
-```
-
-In the prepared cloud workspace:
-
-```bash
-export PYTHONPATH=/workspace/.cloud-tools/arduino/python-deps
-export XDG_CACHE_HOME=/workspace/.cloud-tools/arduino/cache
-/workspace/.cloud-tools/arduino/arduino-cli --config-file /workspace/.cloud-tools/arduino/arduino-cli.yaml compile \
-  --fqbn esp32:esp32:esp32:FlashMode=dio --jobs 4 firmware/SmartDryingRack
+arduino-cli compile --fqbn esp32:esp32:esp32:FlashMode=dio,PartitionScheme=min_spiffs --jobs 4 firmware/SmartDryingRack
 ```
 
 Open Serial Monitor at **115200 baud**. Wait for `Device URL: http://...`, then use that current base URL in the app's Connection settings. “API started; waiting for Wi-Fi” alone does not prove a successful connection. If no URL appears, retain the Wi-Fi status/reset logs and diagnose power/network association. A build or API compatibility fix cannot establish physical LAN reachability.
@@ -93,10 +157,7 @@ The Android build/tests/lint and host tests exercise real firmware code with sub
 Host regression command (ArduinoJson installed as above):
 
 ```bash
-g++ -std=c++17 -Ifirmware/tests/stubs \
-  -I/workspace/.cloud-tools/arduino/user/libraries/ArduinoJson/src \
-  firmware/tests/firmware_test.cpp -o /tmp/smart-rack-firmware-test
-/tmp/smart-rack-firmware-test
+ARDUINOJSON_SRC=/path/to/ArduinoJson/src bash firmware/tests/run_host_tests.sh
 ```
 
 Test real hardware with the original rack baseline first, then add one properly driven/current-limited LED at a time. Verify all six zones independently, distinct brightness values, zero, OFF/ON retention, reboot-OFF, loss/recovery of Wi-Fi, PWM availability failures, and status-priority overlaps. Recheck dry extension, rain retraction, latched STOP, manual commands, sensor diagnostics and buzzer patterns during lighting traffic. Confirm RGB type/pinout before enabling its optional code.

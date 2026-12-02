@@ -1,6 +1,6 @@
 # Android Studio: run Smart Drying Rack
 
-Open the repository root containing `settings.gradle.kts` and `app/`. Do not open `my_app/`, which is a separate Flutter starter.
+Open the repository root containing `settings.gradle.kts` and `app/`.
 
 1. Use a current Android Studio version that supports Android Gradle Plugin 8.13.2. If the IDE requests a newer version for this plugin, update the IDE.
 2. Set Gradle JDK to JDK 17 (recommended) or JDK 21, and use the Gradle wrapper. The wrapper pins Gradle 8.13 and verifies its distribution checksum.

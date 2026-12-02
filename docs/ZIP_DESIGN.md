@@ -11,8 +11,7 @@ Sample temperature/humidity values appear only on the monitoring tutorial and ar
 Validate from the repository root:
 
 ```bash
-source /workspace/.cloud-tools/activate.sh
-cloud_gradle :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
 The UI tests exercise optional onboarding, five repeated navigation loops, every ordered tab pair twice, Android Back, Settings/Notifications return paths, and primary navigation and export rendered screenshots to `app/build/outputs/ui-screenshots/`. The APK is `app/build/outputs/apk/debug/app-debug.apk`.

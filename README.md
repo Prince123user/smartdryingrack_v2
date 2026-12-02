@@ -2,11 +2,19 @@
 
 Android Kotlin/Compose companion for an ESP32 rack over Wi-Fi REST. The app starts offline until a real rack address is configured. It does not manufacture sensor readings, connection details, forecasts or drying statistics.
 
-Version **0.2.0** adds a dimensional adaptive launcher icon, clearer dashboard headings, larger movement controls, highlighted navigation, unread notification counts and guided empty states. Settings → About displays the installed version.
+Version **0.3.0** of the app pairs with ESP32 firmware **1.2.0**:
+
+- **Security:** each rack has its own access token and Bluetooth passkey (printed on its Serial Monitor). The app picks the token up over the encrypted Bluetooth pairing and sends it with every Wi-Fi command; web pages can no longer call the rack.
+- **Safety:** optional limit switches confirm the real rack position; a hardware watchdog restarts a hung rack, which then retracts; in AUTO the rack comes in after a long sensor outage or when its own rain forecast says rain is likely.
+- **Remote access and Home Assistant:** an MQTT link through your own broker works away from home and is discovered by Home Assistant.
+- **Updates over Wi-Fi** from the Arduino IDE, protected by the access token.
+- **History:** 90 days of temperature and humidity, a Month view, 30-day statistics and a clearly labelled "probably dry" estimate from humidity.
+
+The app's ID is now `io.github.prince123user.smartdryingrack`, so it installs as a new app: uninstall 0.2.x afterwards. History and settings from 0.2.x do not carry over to the new app ID. Upgrading needs both the new app and firmware 1.2.0; see [firmware 1.2.0](docs/ESP32_FIRMWARE.md#release-120) for the new library, partition scheme and wiring options.
 
 ## Develop
 
-Use JDK 17, Gradle 8.13 and Android SDK platform 34 / build-tools 35.0.0. Open the repository root in Android Studio. `my_app/` is a separate Flutter starter and is not the Android application described here.
+Use JDK 17, Gradle 8.13 and Android SDK platform 34 / build-tools 35.0.0. Open the repository root in Android Studio.
 
 The repository includes the full Gradle 8.13 wrapper with a pinned distribution checksum. Hilt uses Kotlin kapt 1.9.24; no KSP plugin is required. Java and Android SDK paths are machine-local; there are no hardcoded Windows paths. In Android Studio, open this repository root and choose JDK 17 (recommended) or JDK 21 as the Gradle JDK. An IDE bundled with Java 25 must use a separate supported Gradle JDK. Install SDK platform 34 and build-tools 35.0.0 through SDK Manager.
 
@@ -15,13 +23,13 @@ The repository includes the full Gradle 8.13 wrapper with a pinned distribution 
 # Windows: gradlew.bat :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ```
 
-In the prepared Codex cloud machine:
+Firmware host tests (needs ArduinoJson 7.4.2 sources):
 
 ```bash
-source /workspace/.cloud-tools/activate.sh
-cd /workspace/smartdryingrack_v2
-cloud_gradle :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
+ARDUINOJSON_SRC=/path/to/ArduinoJson/src bash firmware/tests/run_host_tests.sh
 ```
+
+GitHub Actions (`.github/workflows/ci.yml`) runs the Android build, unit tests, lint and R8 release build, the firmware host tests, and an ESP32 compile of the firmware on every push.
 
 Debug APK: `app/build/outputs/apk/debug/app-debug.apk`. Minimum Android version: 8.0 (API 26).
 
@@ -44,14 +52,14 @@ Connection is considered online only after valid telemetry. Missing clothes-dry 
 - Actual alert/history timelines, a real notifications feed, saved light/dark selection and responsive sensor cards.
 - Android notifications for rain, clothes-dry, schedule/forecast and device alerts, each switchable in Notification Settings. A connection loss is announced only after one minute offline.
 - Optional background monitoring: a `connectedDevice` foreground service with a silent ongoing notification keeps polling, automation and alerts running when the app is closed.
-- Bluetooth LE: pair with the rack's passkey, set up its Wi-Fi from the phone, and keep status, Extend/Retract/Stop and Auto/Manual working nearby when Wi-Fi is down. Wi-Fi is used whenever it is online. See [Bluetooth and discovery](docs/ESP32_FIRMWARE.md#network-discovery-and-bluetooth-le) for the passkey and the required "Huge APP" partition scheme.
+- Bluetooth LE: pair with the rack's passkey, set up its Wi-Fi from the phone, and keep status, Extend/Retract/Stop and Auto/Manual working nearby when Wi-Fi is down. Wi-Fi is used whenever it is online. The pairing passkey is printed on the rack's Serial Monitor; see [firmware 1.2.0](docs/ESP32_FIRMWARE.md#release-120).
 - Open-Meteo rain forecast (no API key) for a place chosen in Automation settings. In Auto mode the peak rain probability over the next three hours can retract the rack early or skip a scheduled extension.
 
 Mode starts with a local Manual default, then follows confirmed device mode on compatible firmware. Auto/Manual changes are acknowledged through `/api/config`. New schedules are disabled until enabled. App automation runs while the app or background monitoring is alive and connected; firmware must independently implement rain, motor, limit-switch and emergency-stop protection.
 
 ## Current boundaries
 
-MQTT, remote push (outside the home network) and remote authentication are not implemented. The LAN API has no authentication. Background monitoring can still be paused by aggressive vendor battery savers or Doze. LAN HTTP is unencrypted and restricted by address validation to private IPv4 addresses; do not expose it to the public internet. Use HTTPS with trusted certificates for other hosts.
+Remote access works through MQTT (your own broker); push notifications from outside the home network are not implemented. The LAN API authenticates changes with the rack's token but is not encrypted. Background monitoring can still be paused by aggressive vendor battery savers or Doze. LAN HTTP is unencrypted and restricted by address validation to private IPv4 addresses; do not expose it to the public internet. Use HTTPS with trusted certificates for other hosts.
 
 The REST adapter is tested against an HTTP test server. A Robolectric test launches the actual Android activity and exercises the primary navigation; rendered screenshots are written under `app/build/outputs/ui-screenshots/`. Physical ESP32 operation and on-device GPU rendering still need phone validation.
 

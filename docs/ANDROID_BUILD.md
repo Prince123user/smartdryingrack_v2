@@ -1,6 +1,6 @@
 # Android project and Compose compiler
 
-Open the repository root in Android Studio: the directory containing `settings.gradle.kts`, `gradlew`, and `app/`. The native app's root project name is `SmartDryingRack`. The separate `my_app/android` directory is a Flutter scaffold; it is not the Gradle project containing this Compose app.
+Open the repository root in Android Studio: the directory containing `settings.gradle.kts`, `gradlew`, and `app/`. The native app's root project name is `SmartDryingRack`.
 
 The native app uses Kotlin Android, kapt and the Compose compiler Gradle plugin, all pinned to **2.0.21**. The root declares `org.jetbrains.kotlin.plugin.compose` and the `app` module applies it. `buildFeatures.compose=true` remains enabled. The old Kotlin 1.9 / Compose compiler 1.5.14 configuration has been replaced; do not add that compiler extension setting back alongside the Kotlin 2 Compose plugin. The Compose BOM manages UI library versions, not compiler plugin activation.
 
