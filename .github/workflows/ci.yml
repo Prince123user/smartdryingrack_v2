@@ -75,11 +75,11 @@ jobs:
           arduino-cli core update-index
           arduino-cli core install esp32:esp32@${{ matrix.core }}
           arduino-cli lib install "DHT sensor library@1.4.7" "Adafruit Unified Sensor@1.1.15" "ESP32Servo@3.2.1" "ArduinoJson@7.4.2" "PubSubClient@2.8"
-      # The OTA-capable partition scheme is the one documented for 1.2.0.
+      # "No FS 4MB (2MB APP x2)": two 2 MB app slots for OTA; the sketch uses no file system.
       - name: Compile (OTA partition scheme)
-        run: arduino-cli compile --warnings default --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs firmware/SmartDryingRack
+        run: arduino-cli compile --warnings default --fqbn esp32:esp32:esp32:PartitionScheme=no_fs firmware/SmartDryingRack
       - name: Compile with limit switches and pulsed rain power
         run: >
-          arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs
+          arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=no_fs
           --build-property "compiler.cpp.extra_flags=-DLIMIT_SWITCHES_ENABLED=1 -DRAIN_POWER_PIN=15"
           firmware/SmartDryingRack

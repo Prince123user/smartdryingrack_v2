@@ -63,7 +63,7 @@
  * green, retracted idle white. GPIO output supports these basic colors only.
  *
  * Dependencies unchanged: ESP32Servo, DHT, Adafruit Unified Sensor,
- * ArduinoJson 7.x, ESP32 board core 3.x. Board ESP32 Dev Module, Flash DIO.
+ * ArduinoJson 7.x, ESP32 board core 3.3.x (not 4.x). Board ESP32 Dev Module, Flash DIO.
  * Software can confirm PWM command acceptance, not actual illumination.
  * Original upload had no target build evidence; integration 1.1.1 is target-compiled, not physically tested.
  */
@@ -85,7 +85,8 @@
  * - POST /api/buzzer/test plays 3 beeps if enabled and not in a rain alarm.
  * - Existing status, commands and config routes remain compatible.
  *
- * Upload: ESP32 Dev Module, Flash Mode DIO, Arduino-ESP32 3.x.
+ * Upload: ESP32 Dev Module, Flash Mode DIO, Arduino-ESP32 3.3.x,
+ * Partition Scheme "No FS 4MB (2MB APP x2)".
  * Serial Monitor: 115200 baud. Listen for two startup chirps.
  * Check GET /api/config shows mode AUTO, buzzerEnabled true.
  * Sensor defaults: wet AO <=1900, dry AO >=2080 (lower-is-wet mode).
@@ -106,12 +107,12 @@
  * settings; the Android app must be updated to call this additive endpoint.
  * STOP holds its command until a fresh movement command is accepted.
  *
- * Intended target (not hardware-tested): ESP32 Arduino core 3.x, board "ESP32 Dev Module".
+ * Intended target (not hardware-tested): ESP32 Arduino core 3.3.x, board "ESP32 Dev Module".
  * Host simulation tests passed; full ESP32 build and hardware tests not performed.
  * Required libraries:
  *   - DHT sensor library by Adafruit 1.4.6+
  *   - Adafruit Unified Sensor 1.1.15+
- *   - ESP32Servo 3.0.6+
+ *   - ESP32Servo 3.2.1+
  *   - ArduinoJson 7.x
  * WiFi.h and WebServer.h are supplied by the ESP32 board package.
  */

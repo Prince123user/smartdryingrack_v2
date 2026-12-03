@@ -11,7 +11,13 @@ Current release: **1.2.0** (security, safety and connectivity). The 1.1.x notes 
 - **No servo jump after a pause.** If `loop()` is blocked (Wi-Fi, TLS, forecast), the move continues from where it is at normal speed. Before, it caught up in one jump at full servo speed. The forecast fetch and MQTT reconnects are no longer started while the rack moves.
 - **Slow retraction after a warm restart.** The last servo angle is kept in RTC memory. After a watchdog, OTA or software restart, the rack holds that angle and retracts at normal speed instead of slamming to 0°. After a power cut the position is unknown, and the rack still moves straight to the retracted angle.
 
-**Before uploading:** install the extra library **PubSubClient 2.8** and choose **Tools → Partition Scheme → "Minimal SPIFFS (1.9MB APP with OTA/190KB SPIFFS)"**. The previous "Huge APP" scheme still works, but has no room for over-the-air updates. The sketch is now split into several files in `firmware/SmartDryingRack/` (`Security.h`, `Lighting.h`, `BleLink.h`, `Forecast.h`, `RackMqtt.h`, `RackOta.h`); keep them together and open the folder, not a single file.
+**Before uploading:**
+
+- Use the **esp32 by Espressif** board package **3.3.x** (Tools → Board → Boards Manager). Versions before 3.3 lack the Bluetooth security functions and fail with `'class BLESecurity' has no member named 'setPassKey'`. Version 4.0 is not supported yet (`BLEDevice.h: No such file or directory`).
+- Install the extra library **PubSubClient 2.8**, and **ESP32Servo 3.2.1** or newer.
+- Choose **Tools → Partition Scheme → "No FS 4MB (2MB APP x2)"**. The sketch is about 1.95 MB, which no longer fits "Minimal SPIFFS (1.9MB APP)" ("text section exceeds available space"). "Huge APP" also works, but has no room for over-the-air updates.
+
+The sketch is now split into several files in `firmware/SmartDryingRack/` (`Security.h`, `Lighting.h`, `BleLink.h`, `Forecast.h`, `RackMqtt.h`, `RackOta.h`); keep them together and open the folder, not a single file.
 
 **This build has been host-simulated, not compiled for the ESP32 in this repository's working environment and not tested on hardware.** The GitHub Actions job `firmware-esp32` compiles it for the real board on every push; check that it is green before flashing.
 
@@ -110,20 +116,20 @@ This supersedes the earlier repository sketch and external-PWM proposal. **Do no
 | Balcony | 25 | LEDC channel 7, high-speed timer 3 |
 | Automatic common-cathode RGB R/G/B | 26 / 32 / 33 | Digital outputs only; no dimming |
 
-House PWM is 1 kHz, 8-bit. Channel pairs share frequency/resolution; all six house channels intentionally use the same values. With pinned Arduino-ESP32 3.0.7 and ESP32Servo 3.0.6, setup attaches the single servo before other LEDC users. Core `ledcAttach` chooses the first free channel (0), which uses high-speed timer 0. Buzzer channel 14 is in the other speed group; its variable frequency does not share the house high-speed timers. Do not add another servo, call additional timer allocation or introduce automatic LEDC consumers without reviewing this allocation again. This mapping is for classic ESP32 WROOM-32, not S2/S3/C3/WROVER alternatives.
+House PWM is 1 kHz, 8-bit. Channel pairs share frequency/resolution; all six house channels intentionally use the same values. With Arduino-ESP32 3.3.x and ESP32Servo 3.2.1, setup attaches the single servo before other LEDC users. Core `ledcAttach` chooses the first free channel (0), which uses high-speed timer 0. Buzzer channel 14 is in the other speed group; its variable frequency does not share the house high-speed timers. Do not add another servo, call additional timer allocation or introduce automatic LEDC consumers without reviewing this allocation again. This mapping is for classic ESP32 WROOM-32, not S2/S3/C3/WROVER alternatives.
 
 Software PWM duty confirms a commanded electrical output, not measured illumination. Individual PWM initialization/write failures are reported unavailable; the app disables that zone while retaining other zones. See [wiring and required electrical details](LIGHTING_WIRING.md) before connecting LED loads.
 
 ## Build and upload
 
-Pinned validation target: Arduino-ESP32 **3.0.7**, board **ESP32 Dev Module**, Flash Mode **DIO**, Partition Scheme **Minimal SPIFFS (1.9MB APP with OTA)**; ESP32Servo **3.0.6**, DHT sensor library **1.4.6**, Adafruit Unified Sensor **1.1.15**, ArduinoJson **7.4.2**, PubSubClient **2.8** (1.2.0+).
+Pinned validation target: Arduino-ESP32 **3.3.13**, board **ESP32 Dev Module**, Flash Mode **DIO**, Partition Scheme **No FS 4MB (2MB APP x2)**; ESP32Servo **3.2.1**, DHT sensor library **1.4.7**, Adafruit Unified Sensor **1.1.15**, ArduinoJson **7.4.2**, PubSubClient **2.8** (1.2.0+).
 
 Open the sketch folder in Arduino IDE, install those versions, configure your own 2.4 GHz Wi-Fi SSID/password and upload to the correct board/port. Back up the currently working flashed source and local calibration first. Keep the mechanism clear: the firmware retracts during startup. Initial calibration must be tested unloaded before attaching the servo to the mechanism.
 
 CLI equivalent:
 
 ```bash
-arduino-cli compile --fqbn esp32:esp32:esp32:FlashMode=dio,PartitionScheme=min_spiffs --jobs 4 firmware/SmartDryingRack
+arduino-cli compile --fqbn esp32:esp32:esp32:FlashMode=dio,PartitionScheme=no_fs --jobs 4 firmware/SmartDryingRack
 ```
 
 Open Serial Monitor at **115200 baud**. Wait for `Device URL: http://...`, then use that current base URL in the app's Connection settings. “API started; waiting for Wi-Fi” alone does not prove a successful connection. If no URL appears, retain the Wi-Fi status/reset logs and diagnose power/network association. A build or API compatibility fix cannot establish physical LAN reachability.
@@ -175,7 +181,7 @@ An explicit STOP can still be attempted at the actively requested rack address w
 
 Combines the latest uploaded status improvements with the app-compatible APIs. Moisture awaiting debounce reports RAIN_PENDING; moving, extended, retracted, stopped and unknown positions get accurate logical labels. A meaning change advances lighting stateVersion even if its color stays the same. DHT failure remains HTTP 503, with null temperature/humidity and extra rack/rain diagnostics. The current app treats that as a sensor/status failure and does not consume the additional error-body fields; it never parses null readings as valid telemetry. The schema-2 lighting response, guarded zone routes, buzzer toggle, healthy status fields and rack functions are retained.
 
-Build target: ESP32 WROOM-32 / DIO, core 3.0.7 and pinned libraries listed above. Version 1.1.2 was compiled for that target and host-simulated, including every house-light route and the new status transitions. Physical operation remains unverified.
+Build target: ESP32 WROOM-32 / DIO, core 3.3.13 and pinned libraries listed above (1.2.0 and later; older releases used core 3.0.7). Version 1.1.2 was compiled for that target and host-simulated, including every house-light route and the new status transitions. Physical operation remains unverified.
 
 ## Release 1.1.5 — automatic RGB enabled
 

@@ -4,7 +4,8 @@
 // Included by SmartDryingRack.ino; it uses the sketch's globals.
 //
 // Needs a partition scheme with two app slots, for example
-// Tools > Partition Scheme > "Minimal SPIFFS (1.9MB APP with OTA/190KB SPIFFS)".
+// Tools > Partition Scheme > "No FS 4MB (2MB APP x2)". The 1.9 MB slots of
+// "Minimal SPIFFS" are too small for this sketch with Arduino-ESP32 3.3.
 // "Huge APP" has no second slot: an OTA upload then fails and the rack keeps
 // running the current firmware.
 //

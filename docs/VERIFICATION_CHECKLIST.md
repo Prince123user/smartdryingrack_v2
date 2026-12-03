@@ -50,7 +50,7 @@ Reproduce:
 ```bash
 ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:lintDebug
 ARDUINOJSON_SRC=/path/to/ArduinoJson/src bash firmware/tests/run_host_tests.sh
-arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs firmware/SmartDryingRack
+arduino-cli compile --fqbn esp32:esp32:esp32:PartitionScheme=no_fs firmware/SmartDryingRack
 ```
 
 GitHub Actions runs all three on every push (`.github/workflows/ci.yml`). Set `ARDUINOJSON_SRC` to the installed ArduinoJson 7.4.2 `src` directory for host tests. See [firmware setup](ESP32_FIRMWARE.md).
