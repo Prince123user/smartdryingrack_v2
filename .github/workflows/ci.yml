@@ -51,9 +51,20 @@ jobs:
         run: ARDUINOJSON_SRC="$RUNNER_TEMP/ArduinoJson/src" bash firmware/tests/run_host_tests.sh
 
   firmware-esp32:
-    name: Firmware compile for ESP32
+    name: Firmware compile for ESP32 (core ${{ matrix.core }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The Bluetooth passkey security needs the BLE API of Arduino-ESP32 3.3+.
+    # 3.3.x is the supported target; 4.0 is checked so a new install is not a surprise.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - core: 3.3.13
+            experimental: false
+          - core: 4.0.0
+            experimental: true
+    continue-on-error: ${{ matrix.experimental }}
     steps:
       - uses: actions/checkout@v4
       - uses: arduino/setup-arduino-cli@v2
@@ -62,8 +73,8 @@ jobs:
           arduino-cli config init
           arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
           arduino-cli core update-index
-          arduino-cli core install esp32:esp32@3.0.7
-          arduino-cli lib install "DHT sensor library@1.4.6" "Adafruit Unified Sensor@1.1.15" "ESP32Servo@3.0.6" "ArduinoJson@7.4.2" "PubSubClient@2.8"
+          arduino-cli core install esp32:esp32@${{ matrix.core }}
+          arduino-cli lib install "DHT sensor library@1.4.7" "Adafruit Unified Sensor@1.1.15" "ESP32Servo@3.2.1" "ArduinoJson@7.4.2" "PubSubClient@2.8"
       # The OTA-capable partition scheme is the one documented for 1.2.0.
       - name: Compile (OTA partition scheme)
         run: arduino-cli compile --warnings default --fqbn esp32:esp32:esp32:PartitionScheme=min_spiffs firmware/SmartDryingRack
