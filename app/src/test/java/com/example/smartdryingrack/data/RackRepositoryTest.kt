@@ -89,13 +89,36 @@ class RackRepositoryTest {
         Unit
     }
 
-    @Test fun unknownPositionCannotMoveButCanStop() = runBlocking {
+    @Test fun unknownPositionCanRetractAndStopButNotExtend() = runBlocking {
         val controller = Controller()
         controller.state.value = RackState.UNKNOWN
         val repository = ready(controller)
-        assertEquals(CommandResult.Rejected(RejectReason.ERROR), repository.send(RackAction.RETRACT, CommandSource.MANUAL))
+        assertEquals(CommandResult.Rejected(RejectReason.ERROR), repository.send(RackAction.EXTEND, CommandSource.MANUAL))
+        assertEquals(CommandResult.Accepted, repository.send(RackAction.RETRACT, CommandSource.MANUAL))
         assertEquals(CommandResult.Accepted, repository.send(RackAction.STOP, CommandSource.EMERGENCY))
-        assertEquals(listOf("STOP"), controller.commands)
+        assertEquals(listOf("RETRACT", "STOP"), controller.commands)
+    }
+
+    @Test fun faultedRackCannotMove() = runBlocking {
+        val controller = Controller()
+        controller.state.value = RackState.ERROR
+        val repository = ready(controller)
+        assertEquals(CommandResult.Rejected(RejectReason.ERROR), repository.send(RackAction.RETRACT, CommandSource.MANUAL))
+        assertTrue(controller.commands.isEmpty())
+    }
+
+    @Test fun deviceRefusalIsExplainedAndIsNotAFault() = runBlocking {
+        val controller = object : Controller() {
+            override suspend fun extend() { throw com.example.smartdryingrack.data.hardware.RackCommandRefusedException("FORECAST_RAIN") }
+        }
+        val repository = ready(controller)
+        assertEquals(CommandResult.Rejected(RejectReason.DEVICE_REFUSED), repository.send(RackAction.EXTEND, CommandSource.SCHEDULE))
+        assertTrue(repository.refusal.value!!.contains("Rain is forecast"))
+        // No emergency hold: automation may still act, e.g. a schedule retraction.
+        controller.state.value = RackState.EXTENDED
+        withTimeout(2000) { repository.rackState.first { it == RackState.EXTENDED } }
+        assertEquals(CommandResult.Accepted, repository.send(RackAction.RETRACT, CommandSource.SCHEDULE))
+        assertNull(repository.refusal.value)
     }
     @Test fun unconfirmedEmergencyStopStillHoldsAutomation() = runBlocking {
         val controller = Controller()

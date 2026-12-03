@@ -71,7 +71,7 @@ fun parseRackSnapshot(body: String, receivedAt: Long): RackSnapshot {
         positionMeasured, forecast)
 }
 
-open class RackHttpException(val statusCode: Int) : IOException("Rack returned HTTP $statusCode.")
+open class RackHttpException(val statusCode: Int, val body: String? = null) : IOException("Rack returned HTTP $statusCode.")
 
 /** Firmware 1.2.0+ refuses changes without the rack's access token. */
 class RackUnauthorizedException : RackHttpException(401) {
@@ -88,8 +88,16 @@ class RackApi(private val connectionFactory: (URL) -> HttpURLConnection = { it.o
     fun command(baseUrl: String, action: String) {
         require(action in setOf("EXTEND", "RETRACT", "STOP"))
         val body = JSONObject().put("action", action).put("requestId", UUID.randomUUID().toString()).toString()
-        val response = JSONObject(request(baseUrl, "/api/commands", body))
-        if (!response.getBoolean("accepted")) throw IOException("The rack rejected the command.")
+        val text = try {
+            request(baseUrl, "/api/commands", body)
+        } catch (e: RackHttpException) {
+            // 409 carries {"accepted":false,"reason":...}: a deliberate refusal, not a fault.
+            if (e.statusCode == 409 && e.body != null) e.body else throw e
+        }
+        val response = JSONObject(text)
+        if (!response.optBoolean("accepted", false)) {
+            throw com.example.smartdryingrack.data.hardware.RackCommandRefusedException(response.optString("reason").ifBlank { null })
+        }
     }
 
     fun setBuzzer(baseUrl: String, enabled: Boolean): Boolean {
@@ -151,7 +159,16 @@ class RackApi(private val connectionFactory: (URL) -> HttpURLConnection = { it.o
                 connection.outputStream.use { it.write(bytes) }
             }
             if (connection.responseCode == 401) throw RackUnauthorizedException()
-            if (connection.responseCode !in 200..299) throw RackHttpException(connection.responseCode)
+            if (connection.responseCode !in 200..299) {
+                val error = try {
+                    connection.errorStream?.bufferedReader()?.use { reader ->
+                        val buffer = CharArray(4096)
+                        val read = reader.read(buffer)
+                        if (read > 0) String(buffer, 0, read) else null
+                    }
+                } catch (_: IOException) { null }
+                throw RackHttpException(connection.responseCode, error)
+            }
             return connection.inputStream.bufferedReader().use {
                 val buffer = CharArray(65537)
                 var count = 0

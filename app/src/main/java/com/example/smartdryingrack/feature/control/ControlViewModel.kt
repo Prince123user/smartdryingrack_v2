@@ -46,7 +46,8 @@ data class ControlUiState(
     val deviceMessage: String? = null,
     val rainRaw: Int? = null,
     val motionReason: String? = null,
-    val rejection: RejectReason? = null
+    val rejection: RejectReason? = null,
+    val refusal: String? = null
 )
 
 interface ControlActions {
@@ -102,7 +103,8 @@ class ControlViewModel @Inject constructor(
     val uiState: StateFlow<ControlUiState> = combine(controls, deviceControls) { state, device ->
         state.copy(buzzerEnabled = device.buzzer, buzzerAutoRequired = device.autoRequired, buzzerAvailable = device.available, buzzerUpdating = device.updating, deviceMessage = device.message,
             rainRaw = device.raw, motionReason = device.reason)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ControlUiState())
+    }.combine(rack.refusal) { state, refusal -> state.copy(refusal = refusal) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ControlUiState())
 
     override fun setBuzzerEnabled(enabled: Boolean) {
         if (buzzerUpdating.value || rack.mode.value == RackMode.AUTO) return

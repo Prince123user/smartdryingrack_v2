@@ -44,8 +44,12 @@ fun computeAvailability(state: RackState, mode: RackMode, connection: Connection
     if (connection != ConnectionState.ONLINE) {
         return ControlAvailability(Unavailable.OFFLINE, Unavailable.OFFLINE, Unavailable.OFFLINE)
     }
-    if (state == RackState.UNKNOWN || state == RackState.ERROR) {
+    if (state == RackState.ERROR) {
         return ControlAvailability(Unavailable.UNSAFE, Unavailable.UNSAFE, null)
+    }
+    if (state == RackState.UNKNOWN) {
+        // Retracting is the safe direction, so it stays available; extending does not.
+        return ControlAvailability(Unavailable.UNSAFE, if (mode == RackMode.AUTO) Unavailable.AUTO_MODE else null, null)
     }
     val moving = state == RackState.EXTENDING || state == RackState.RETRACTING
     val extend = when {
@@ -68,4 +72,4 @@ sealed interface CommandResult {
     data class Rejected(val reason: RejectReason) : CommandResult
 }
 
-enum class RejectReason { OFFLINE, ALREADY_THERE, BUSY, ERROR, EMERGENCY_HOLD, NOT_A_COMMAND }
+enum class RejectReason { OFFLINE, ALREADY_THERE, BUSY, ERROR, EMERGENCY_HOLD, NOT_A_COMMAND, DEVICE_REFUSED }

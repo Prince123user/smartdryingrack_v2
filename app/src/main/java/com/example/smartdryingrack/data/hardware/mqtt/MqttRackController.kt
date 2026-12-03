@@ -185,7 +185,7 @@ class MqttRackController @Inject constructor(private val credentials: RackCreden
             publish("$base/command", mqttCommand(id, action))
             withTimeoutOrNull(RESULT_TIMEOUT_MS) { answer.await() }.also { if (it == null) answer.cancel() }
         } ?: throw IOException("The rack did not confirm the remote command. Check it before retrying.")
-        if (!result.accepted) throw IOException("Rack refused ${action.lowercase()}: ${result.reason ?: "unknown reason"}.")
+        if (!result.accepted) throw com.example.smartdryingrack.data.hardware.RackCommandRefusedException(result.reason)
     }
 
     override suspend fun extend() = command("EXTEND")

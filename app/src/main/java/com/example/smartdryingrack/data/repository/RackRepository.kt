@@ -45,6 +45,9 @@ class RackRepository @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
     private val fault = MutableStateFlow(false)
+    private val _refusal = MutableStateFlow<String?>(null)
+    /** Plain-language reason the rack gave for refusing the last movement command, if it did. */
+    val refusal = _refusal.asStateFlow()
     private var emergencyHold = false
     private var movementWatch: Job? = null
     private val _pendingMovement = MutableStateFlow<RackState?>(null)
@@ -163,7 +166,8 @@ class RackRepository @Inject constructor(
                 System.currentTimeMillis() - sensor.timestamp !in 0..6000 || sensor.rainDetected || rainConfirmed.value)) {
             return CommandResult.Rejected(RejectReason.ERROR)
         }
-        if (rackState.value in setOf(RackState.UNKNOWN, RackState.ERROR)) return CommandResult.Rejected(RejectReason.ERROR)
+        if (rackState.value == RackState.ERROR ||
+            rackState.value == RackState.UNKNOWN && action != RackAction.RETRACT) return CommandResult.Rejected(RejectReason.ERROR)
         if (source == CommandSource.MANUAL && (deviceSettings?.deviceMode?.value ?: mode.value) != RackMode.MANUAL) return CommandResult.Rejected(RejectReason.BUSY)
         if (pendingTarget != null && source.ordinal > CommandSource.RAIN.ordinal) return CommandResult.Rejected(RejectReason.BUSY)
 
@@ -184,9 +188,15 @@ class RackRepository @Inject constructor(
                 else return CommandResult.Rejected(RejectReason.BUSY)
             }
             fault.value = false
+            _refusal.value = null
             if (action == RackAction.EXTEND) controller.extend() else controller.retract()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
+            if (e is com.example.smartdryingrack.data.hardware.RackCommandRefusedException) {
+                // The rack is healthy and said no: explain it, no fault and no automation hold.
+                _refusal.value = com.example.smartdryingrack.data.hardware.refusalMessage(e.reason)
+                return CommandResult.Rejected(RejectReason.DEVICE_REFUSED)
+            }
             fault.value = true
             emergencyHold = true
             events.record(EventType.DEVICE_ERROR)

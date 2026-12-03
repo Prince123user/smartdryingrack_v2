@@ -340,7 +340,7 @@ class BleRackController @Inject constructor(
 
     private suspend fun command(action: String) {
         val result = request { commandRequest(it, action) }
-        if (!result.accepted) throw IOException("Rack refused ${action.lowercase()}: ${result.reason ?: "unknown reason"}.")
+        if (!result.accepted) throw com.example.smartdryingrack.data.hardware.RackCommandRefusedException(result.reason)
     }
 
     override suspend fun extend() = command("EXTEND")

@@ -51,7 +51,7 @@ fun HomeScreen(state: HomeUiState, onConnect: () -> Unit = {}, onControl: () -> 
         val manual = state.rackMode == RackMode.MANUAL
         NeonAction(if (manual) "Retract rack" else "Open controls", Icons.Outlined.KeyboardDoubleArrowDown,
             if (manual) onRetract else onControl,
-            enabled = !manual || online && state.rackState in setOf(RackState.EXTENDED, RackState.STOPPED),
+            enabled = !manual || online && state.rackState in setOf(RackState.EXTENDED, RackState.STOPPED, RackState.UNKNOWN),
             modifier = Modifier.fillMaxWidth())
         message?.let { Text(it, color = AppColors.Primary, style = MaterialTheme.typography.bodySmall) }
         if (!online) {

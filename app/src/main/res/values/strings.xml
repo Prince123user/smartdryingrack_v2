@@ -74,6 +74,7 @@
     <string name="reject_error">The rack couldn\'t run that command.</string>
     <string name="reject_hold">Emergency stop is active. Send a manual command to release it.</string>
     <string name="reject_none">That command isn\'t supported.</string>
+    <string name="reject_refused">The rack refused the command.</string>
 
     <string name="info_title">Rack details</string>
     <string name="info_mode">Mode</string>

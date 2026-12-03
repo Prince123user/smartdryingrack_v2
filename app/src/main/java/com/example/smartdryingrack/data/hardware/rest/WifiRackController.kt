@@ -219,6 +219,8 @@ class WifiRackController internal constructor(
             // Acceptance is not completion: physical position always comes from telemetry.
         } catch (e: Exception) {
             if (e is CancellationException) throw e
+            // A refusal is an answer from a healthy rack: keep the connection as it is.
+            if (e is com.example.smartdryingrack.data.hardware.RackCommandRefusedException) throw e
             if (session == generation) {
                 connection.value = ConnectionState.ERROR
                 _message.value = "Command could not be confirmed. Check the rack before retrying."

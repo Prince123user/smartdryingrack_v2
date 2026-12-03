@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import com.example.smartdryingrack.domain.model.RackAction
 import com.example.smartdryingrack.domain.model.CommandSource
 import com.example.smartdryingrack.domain.model.CommandResult
+import com.example.smartdryingrack.domain.model.RejectReason
 
 data class HomeUiState(
     val sensorData: SensorData? = null,
@@ -49,9 +50,10 @@ class HomeViewModel @Inject constructor(
     fun setAutoMode(enabled: Boolean) { rack.setMode(if (enabled) RackMode.AUTO else RackMode.MANUAL) }
 
     fun retract() { viewModelScope.launch {
-        _message.value = when (rack.send(RackAction.RETRACT, CommandSource.MANUAL)) {
+        _message.value = when (val result = rack.send(RackAction.RETRACT, CommandSource.MANUAL)) {
             CommandResult.Accepted -> "Retraction accepted. Waiting for telemetry."
-            is CommandResult.Rejected -> "Retraction unavailable. Check connection, mode and rack status in Controls."
+            is CommandResult.Rejected -> rack.refusal.value?.takeIf { result.reason == RejectReason.DEVICE_REFUSED }
+                ?: "Retraction unavailable. Check connection, mode and rack status in Controls."
         }
     } }
 

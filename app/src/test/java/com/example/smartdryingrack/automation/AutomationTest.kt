@@ -145,11 +145,15 @@ class AutomationTest {
         val offline = computeAvailability(RackState.EXTENDED, RackMode.MANUAL, ConnectionState.OFFLINE)
         assertEquals(Unavailable.OFFLINE, offline.stop)
     }
-    @Test fun unknownPositionBlocksManualMovementButAllowsStop() {
+    @Test fun unknownPositionAllowsOnlyTheSafeDirectionAndStop() {
         val availability = computeAvailability(RackState.UNKNOWN, RackMode.MANUAL, ConnectionState.ONLINE)
         assertEquals(Unavailable.UNSAFE, availability.extend)
-        assertEquals(Unavailable.UNSAFE, availability.retract)
+        assertNull(availability.retract)
         assertNull(availability.stop)
+        assertEquals(Unavailable.AUTO_MODE, computeAvailability(RackState.UNKNOWN, RackMode.AUTO, ConnectionState.ONLINE).retract)
+        val fault = computeAvailability(RackState.ERROR, RackMode.MANUAL, ConnectionState.ONLINE)
+        assertEquals(Unavailable.UNSAFE, fault.extend)
+        assertEquals(Unavailable.UNSAFE, fault.retract)
     }
 
     @Test fun reconnectRequiresThreeNewRainReadings() {

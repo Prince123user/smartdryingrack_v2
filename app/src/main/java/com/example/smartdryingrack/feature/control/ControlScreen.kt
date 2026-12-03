@@ -75,6 +75,7 @@ private fun RejectReason.res(): Int = when (this) {
     RejectReason.ERROR -> R.string.reject_error
     RejectReason.EMERGENCY_HOLD -> R.string.reject_hold
     RejectReason.NOT_A_COMMAND -> R.string.reject_none
+    RejectReason.DEVICE_REFUSED -> R.string.reject_refused
 }
 
 @Composable
@@ -97,7 +98,8 @@ fun ControlScreen(state: ControlUiState, actions: ControlActions, onHouseLights:
         if (online && state.pendingMovement != null) {
             Text("Movement accepted. Waiting for updated device state.", color = AppColors.Primary)
         } else if (online && state.rackState in setOf(RackState.UNKNOWN, RackState.ERROR)) {
-            Text("Position is unknown or faulted. Inspect your rack and reconnect before moving it.", color = AppColors.Warning)
+            Text(if (state.rackState == RackState.UNKNOWN) "Position is unknown. Retract is available; check the rack before extending it."
+                else "The rack reports a fault. Inspect it and reconnect before moving it.", color = AppColors.Warning)
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -129,7 +131,8 @@ fun ControlScreen(state: ControlUiState, actions: ControlActions, onHouseLights:
         EmergencyStopButton(onClick = actions::emergencyStop, modifier = Modifier.fillMaxWidth())
 
         state.rejection?.let {
-            Text(stringResource(it.res()), color = AppColors.Warning, style = MaterialTheme.typography.bodyMedium)
+            val text = if (it == RejectReason.DEVICE_REFUSED) state.refusal ?: stringResource(it.res()) else stringResource(it.res())
+            Text(text, color = AppColors.Warning, style = MaterialTheme.typography.bodyMedium)
         }
 
         NeonFeatureRow("Rain protection enabled",
