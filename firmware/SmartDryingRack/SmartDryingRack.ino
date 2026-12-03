@@ -117,6 +117,19 @@
  * WiFi.h and WebServer.h are supplied by the ESP32 board package.
  */
 
+// Supported board package: "esp32 by Espressif" 3.3.x. Older versions lack the
+// Bluetooth passkey API; 4.x replaced the Bluetooth library with a new API.
+#if __has_include(<esp_arduino_version.h>)
+#include <esp_arduino_version.h>
+#endif
+#if defined(ESP_ARDUINO_VERSION) && defined(ESP_ARDUINO_VERSION_VAL)
+#if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(4, 0, 0)
+#error "This firmware needs the esp32 board package 3.3.x. In Arduino IDE: Tools > Board > Boards Manager > esp32 by Espressif > install 3.3.13 (not 4.x)."
+#elif ESP_ARDUINO_VERSION < ESP_ARDUINO_VERSION_VAL(3, 3, 0)
+#error "This firmware needs the esp32 board package 3.3.x (older versions lack the Bluetooth passkey API). In Arduino IDE: Tools > Board > Boards Manager > esp32 by Espressif > install 3.3.13."
+#endif
+#endif
+
 #include <WiFi.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>

@@ -13,7 +13,7 @@ Current release: **1.2.0** (security, safety and connectivity). The 1.1.x notes 
 
 **Before uploading:**
 
-- Use the **esp32 by Espressif** board package **3.3.x** (Tools → Board → Boards Manager). Versions before 3.3 lack the Bluetooth security functions and fail with `'class BLESecurity' has no member named 'setPassKey'`. Version 4.0 is not supported yet (`BLEDevice.h: No such file or directory`).
+- Use the **esp32 by Espressif** board package **3.3.x** (Tools → Board → Boards Manager). Versions before 3.3 lack the Bluetooth security functions and fail with `'class BLESecurity' has no member named 'setPassKey'`. Version 4.0 is not supported yet: its new Bluetooth library would need a port, and the sketch stops with a message telling you to install 3.3.13.
 - Install the extra library **PubSubClient 2.8**, and **ESP32Servo 3.2.1** or newer.
 - Choose **Tools → Partition Scheme → "No FS 4MB (2MB APP x2)"**. The sketch is about 1.95 MB, which no longer fits "Minimal SPIFFS (1.9MB APP)" ("text section exceeds available space"). "Huge APP" also works, but has no room for over-the-air updates.
 
