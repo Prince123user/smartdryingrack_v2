@@ -1,6 +1,14 @@
 package com.example.smartdryingrack.data.hardware.ble
 
+import com.example.smartdryingrack.domain.model.ConfirmedZone
+import com.example.smartdryingrack.domain.model.LightSettings
+import com.example.smartdryingrack.domain.model.LightingSnapshot
+import com.example.smartdryingrack.domain.model.LightingUpdate
+import com.example.smartdryingrack.domain.model.LightingZone
 import com.example.smartdryingrack.domain.model.RackMode
+import com.example.smartdryingrack.domain.model.Rgb
+import com.example.smartdryingrack.domain.model.StatusLightSettings
+import com.example.smartdryingrack.domain.model.SystemStatusLight
 import com.example.smartdryingrack.domain.model.RackState
 import com.example.smartdryingrack.domain.model.SensorData
 import org.json.JSONObject
@@ -27,8 +35,14 @@ data class BleStatus(
     val sensors: SensorData,
     val firmware: String?,
     val deviceId: String?,
-    val wifi: RackWifiInfo
+    val wifi: RackWifiInfo,
+    /** Null on firmware before 1.2.0, which has no buzzer control over Bluetooth. */
+    val buzzerEnabled: Boolean? = null,
+    val buzzerAvailable: Boolean? = null,
+    val buzzerAutoRequired: Boolean? = null
 )
+
+private fun JSONObject.optBool(key: String): Boolean? = if (has(key) && !isNull(key)) getBoolean(key) else null
 
 private fun JSONObject.nullableString(key: String): String? = if (isNull(key)) null else getString(key)
 
@@ -45,16 +59,74 @@ fun parseBleStatus(body: String, receivedAt: Long): BleStatus {
         firmware = json.optString("firmwareVersion").ifBlank { null },
         deviceId = json.optString("deviceId").ifBlank { null },
         wifi = RackWifiInfo(json.optBoolean("wifiConfigured"), json.optBoolean("wifiConnected"),
-            json.nullableString("wifiSsid"), json.nullableString("ip"))
+            json.nullableString("wifiSsid"), json.nullableString("ip")),
+        buzzerEnabled = json.optBool("buzzerEnabled"),
+        buzzerAvailable = json.optBool("buzzerAvailable"),
+        buzzerAutoRequired = json.optBool("buzzerAutoRequired")
     )
 }
 
-/** [token] is present only in answers to token requests (firmware 1.2.0+). */
-data class BleResult(val requestId: String, val accepted: Boolean, val reason: String?, val token: String? = null)
+/**
+ * [token] is present only in answers to token requests (firmware 1.2.0+); [lights] (compact JSON)
+ * in answers to lights requests and [revision] in answers to light changes.
+ */
+data class BleResult(val requestId: String, val accepted: Boolean, val reason: String?, val token: String? = null,
+                     val lights: String? = null, val revision: Long? = null)
 
 fun parseBleResult(body: String): BleResult = JSONObject(body).let {
     BleResult(it.getString("requestId"), it.getBoolean("accepted"), it.nullableString("reason"),
-        if (it.has("token")) it.nullableString("token") else null)
+        if (it.has("token")) it.nullableString("token") else null,
+        it.optJSONObject("lights")?.toString(),
+        if (it.has("rev") && !it.isNull("rev")) it.getLong("rev") else null)
+}
+
+fun lightsRequest(requestId: String): String =
+    JSONObject().put("requestId", requestId).put("type", "lights").toString()
+
+/** Uses the lighting change's own id, so the rack's lastRequestId confirms it exactly like over Wi-Fi. */
+fun lightRequest(update: LightingUpdate): String = JSONObject()
+    .put("requestId", update.requestId).put("type", "light").put("zone", update.zone.id)
+    .put("session", update.deviceSession).put("rev", update.expectedRevision)
+    .put("power", update.settings.power).put("brightness", update.settings.brightness).toString()
+
+fun buzzerRequest(requestId: String, enabled: Boolean): String =
+    JSONObject().put("requestId", requestId).put("type", "buzzer").put("enabled", enabled).toString()
+
+private val bleLightToken = Regex("[A-Za-z0-9_.-]{1,96}")
+
+/**
+ * Compact lighting state sent over Bluetooth (firmware 1.2.0+):
+ * {"s":session,"v":version,"z":[[power 0|1,brightness,revision,available 0|1,lastRequestId|null] x6],"i":[r,g,b,reason]}.
+ * Zones are in [LightingZone] order. Validated as strictly as the Wi-Fi document.
+ */
+fun parseCompactLights(body: String): LightingSnapshot {
+    val json = JSONObject(body)
+    val session = json.getString("s")
+    require(bleLightToken.matches(session)) { "Invalid lighting session." }
+    val version = json.getLong("v")
+    require(version >= 0) { "Invalid lighting version." }
+    val array = json.getJSONArray("z")
+    require(array.length() == LightingZone.entries.size) { "The rack must report all six house-light zones." }
+    val zones = LightingZone.entries.mapIndexed { index, zone ->
+        val item = array.getJSONArray(index)
+        require(item.length() == 5) { "Invalid ${zone.label} lighting entry." }
+        val power = item.getInt(0)
+        val brightness = item.getInt(1)
+        val revision = item.getLong(2)
+        val available = item.getInt(3)
+        require(power in 0..1 && available in 0..1 && brightness in 0..100 && revision in 0..version) {
+            "Invalid ${zone.label} lighting values."
+        }
+        val last = if (item.isNull(4)) null else item.getString(4).also { require(bleLightToken.matches(it)) { "Invalid lighting request id." } }
+        zone to ConfirmedZone(LightSettings(power == 1, brightness), revision, last, available == 1)
+    }.toMap()
+    val indicator = json.optJSONArray("i")?.let { status ->
+        require(status.length() == 4) { "Invalid status-light entry." }
+        val reason = status.getString(3)
+        require(reason.isNotBlank() && reason.length <= 64) { "Invalid status-light meaning." }
+        SystemStatusLight(StatusLightSettings(true, Rgb(status.getInt(0), status.getInt(1), status.getInt(2)), 100), reason, reason, "solid")
+    }
+    return LightingSnapshot(session, version, zones, indicator, if (indicator != null) true else null)
 }
 
 /** Asks for the Wi-Fi access token; [rotate] replaces it, signing out every other phone. */

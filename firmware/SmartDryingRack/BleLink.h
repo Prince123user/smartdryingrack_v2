@@ -10,6 +10,10 @@
 //   {"requestId":"..","type":"wifi","ssid":"..","password":".."}
 //   {"requestId":"..","type":"token"}        -> result adds "token"
 //   {"requestId":"..","type":"rotateToken"}  -> new token; other phones must fetch it again
+//   {"requestId":"..","type":"lights"}       -> result adds "lights" (compact state, see Lighting.h)
+//   {"requestId":"..","type":"light","zone":"front","session":"..","rev":3,"power":true,"brightness":40}
+//                                             -> result adds "rev"; same revision/replay rules as Wi-Fi
+//   {"requestId":"..","type":"buzzer","enabled":true|false}  (MANUAL sound preference)
 // Every characteristic needs an encrypted, MITM-protected (passkey) bond, so
 // the Wi-Fi password and the API token only travel over an encrypted link.
 // RESULT notifies {"requestId":"..","accepted":bool[,"reason":".."]}.
@@ -50,6 +54,9 @@ String bleStatusJson() {
   }
   doc["firmwareVersion"] = FIRMWARE_VERSION;
   doc["deviceId"] = WiFi.macAddress();
+  doc["buzzerEnabled"] = BUZZER_ENABLED;
+  doc["buzzerAvailable"] = buzzerAvailable;
+  doc["buzzerAutoRequired"] = true;
   bool online = WiFi.status() == WL_CONNECTED;
   doc["wifiConfigured"] = wifiConfigured();
   doc["wifiConnected"] = online;
@@ -103,6 +110,45 @@ String handleBleRequest(const String& body) {
     saveWifiCredentials(ssid, password);
     Serial.print("Wi-Fi set over Bluetooth: "); Serial.println(ssid);
     beginWifi();
+    return bleResultJson(requestId, true);
+  }
+  if (type == "lights") {
+    JsonDocument result;
+    result["requestId"] = requestId;
+    result["accepted"] = true;
+    writeCompactLights(result["lights"].to<JsonObject>());
+    String body;
+    serializeJson(result, body);
+    return body;
+  }
+  if (type == "light") {
+    const int index = doc["zone"].is<const char*>() ? findHouseLight(doc["zone"].as<const char*>()) : -1;
+    if (index < 0 || !doc["session"].is<const char*>() || !validLightToken(doc["session"].as<const char*>()) ||
+        !doc["rev"].is<uint64_t>() || doc["rev"].as<uint64_t>() > MAX_LIGHT_VERSION || !doc["power"].is<bool>() ||
+        !doc["brightness"].is<int>() || doc["brightness"].as<int>() < 0 || doc["brightness"].as<int>() > 100) {
+      return bleResultJson(requestId, false, "INVALID_LIGHT");
+    }
+    String response, code;
+    const int status = applyAppLight((uint8_t)index, requestId, doc["session"].as<const char*>(), doc["rev"].as<uint64_t>(),
+        doc["power"].as<bool>(), (uint8_t)doc["brightness"].as<int>(), response, code);
+    if (status != 200) return bleResultJson(requestId, false, code.c_str());
+    JsonDocument ack;
+    deserializeJson(ack, response);
+    JsonDocument result;
+    result["requestId"] = requestId;
+    result["accepted"] = true;
+    result["rev"] = ack["revision"];
+    String body;
+    serializeJson(result, body);
+    return body;
+  }
+  if (type == "buzzer") {
+    if (!doc["enabled"].is<bool>()) return bleResultJson(requestId, false, "INVALID_REQUEST");
+    if (!buzzerAvailable) return bleResultJson(requestId, false, "BUZZER_UNAVAILABLE");
+    String response, code;
+    if (applyBuzzerSetting(requestId, doc["enabled"].as<bool>(), response, code) != 200) {
+      return bleResultJson(requestId, false, code.c_str());
+    }
     return bleResultJson(requestId, true);
   }
   if (type == "token") return bleResultJson(requestId, true, nullptr, apiToken.c_str());

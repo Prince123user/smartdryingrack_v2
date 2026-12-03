@@ -152,7 +152,7 @@ class LightingRepository(private val api: LightingGateway, private val scope: Co
             val message = when {
                 unsupported -> "The ESP32 replied, but its firmware has no lighting API. Install firmware supporting the ordinary-LED lighting API (schema 2). Refreshing alone cannot add firmware support."
                 problem == LightingProblem.WIFI_UNAVAILABLE -> "Connect your phone to the rack’s Wi-Fi network. Lighting state will retry automatically when Wi-Fi returns."
-                problem == LightingProblem.UNREACHABLE -> "The ESP32 did not respond at the configured address. Check its power and current IP in Connection settings, and keep your phone on the same Wi-Fi. Retrying automatically."
+                problem == LightingProblem.UNREACHABLE -> "The ESP32 did not respond at the configured address. Check its power and current IP in Connection settings, and keep your phone on the same Wi-Fi or within Bluetooth range. Retrying automatically."
                 e is RackHttpException -> "The ESP32 replied with HTTP ${e.statusCode}, but lighting state is unavailable. Retrying automatically; check the firmware lighting service."
                 e is LightingProtocolException -> "${e.message} No settings were confirmed."
                 else -> "The ESP32 replied with incompatible or inconsistent lighting data. Check that its firmware supports the ordinary-LED lighting API (schema 2). No settings were confirmed."

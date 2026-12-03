@@ -138,7 +138,7 @@ fun ControlScreen(state: ControlUiState, actions: ControlActions, onHouseLights:
         NeonFeatureRow("Rain protection enabled",
             "Confirmed rain requests retraction. Firmware safety remains independent.", Icons.Outlined.Umbrella)
         ScheduleCard(state, actions)
-        Text("The emergency stop sends a Wi-Fi request. Use the physical stop if communication fails.",
+        Text("The emergency stop is sent over Wi-Fi or Bluetooth. Use the physical stop if communication fails.",
             style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
     }
 }

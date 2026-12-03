@@ -4,6 +4,16 @@ Current release: **1.2.0** (security, safety and connectivity). The 1.1.x notes 
 
 ## Release 1.2.0
 
+### Bluetooth-only use
+
+Over Bluetooth alone (no Wi-Fi), the app can do everything the rack needs day to day:
+- move the rack and switch AUTO/MANUAL;
+- read temperature, humidity and rain;
+- control the six house lights;
+- change the MANUAL buzzer setting.
+
+The lights use a compact Bluetooth message (`{"type":"lights"}` / `{"type":"light",...}`) with the same revision and replay rules as Wi-Fi. The buzzer uses `{"type":"buzzer","enabled":...}`. Wi-Fi is still needed for the rack's own forecast, remote access/Home Assistant and over-the-air updates.
+
 ### Motion safety and conflicting commands
 
 - **A RETRACT command holds the rack in, even in AUTO.** Before, AUTO extended again 10 s after any commanded retraction (phone schedule, phone forecast, MQTT, Home Assistant), so the rack could swing in and out repeatedly. Now AUTO waits until an EXTEND command or a switch from MANUAL to AUTO. `GET /api/status` reports `"autoExtendHeld"`.

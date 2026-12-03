@@ -240,6 +240,58 @@ struct LightCommandRecord {
 };
 LightCommandRecord lightCommands[32];
 uint8_t nextLightCommand = 0;
+// Shared by Wi-Fi and Bluetooth: one revision check, one replay cache, one output path.
+// Returns 200 with the acknowledgement in response, or 409/503 with an error code.
+int applyAppLight(uint8_t index, const String& id, const String& session, uint64_t expected,
+                  bool power, uint8_t brightness, String& response, String& code) {
+  if (lightingSession != session) { code = "SESSION_CHANGED"; return 409; }
+  for (const auto& cached : lightCommands) {
+    if (cached.id == id) {
+      if (cached.zone != index || cached.power != power || cached.brightness != brightness || cached.expectedRevision != expected) {
+        code = "REQUEST_ID_REUSE"; return 409;
+      }
+      response = cached.response; return 200;
+    }
+  }
+  if (houseLights[index].revision != expected) { code = "REVISION_CONFLICT"; return 409; }
+  if (!applyHouseLight(index, power, brightness)) { code = "LIGHT_UNAVAILABLE"; return 503; }
+  houseLights[index].lastRequestId = id;
+  JsonDocument ack;
+  ack["accepted"] = true;
+  ack["requestId"] = id;
+  ack["zone"] = HOUSE_LIGHT_IDS[index];
+  ack["deviceSession"] = lightingSession;
+  ack["revision"] = houseLights[index].revision;
+  serializeJson(ack, response);
+  auto& cached = lightCommands[nextLightCommand];
+  cached.id = id; cached.zone = index; cached.power = power; cached.brightness = brightness;
+  cached.expectedRevision = expected; cached.response = response;
+  nextLightCommand = (nextLightCommand + 1) % 32;
+  return 200;
+}
+
+// Compact lighting state for Bluetooth (the Wi-Fi document is ~2 KB, one BLE
+// message holds ~500 bytes): {"s":session,"v":version,"z":[[power,brightness,
+// revision,available,lastRequestId|null] x6 in zone order],"i":[r,g,b,reason]}.
+void writeCompactLights(JsonObject out) {
+  updateStatusIndicator();
+  out["s"] = lightingSession;
+  out["v"] = lightingVersion;
+  JsonArray zones = out["z"].to<JsonArray>();
+  for (uint8_t i = 0; i < 6; ++i) {
+    JsonArray zone = zones.add<JsonArray>();
+    zone.add(houseLights[i].power ? 1 : 0);
+    zone.add(houseLights[i].brightness);
+    zone.add(houseLights[i].revision);
+    zone.add(houseLights[i].available ? 1 : 0);
+    if (houseLights[i].lastRequestId.length()) zone.add(houseLights[i].lastRequestId); else zone.add(nullptr);
+  }
+  if (STATUS_RGB_ENABLED) {
+    JsonArray indicator = out["i"].to<JsonArray>();
+    indicator.add(statusRed); indicator.add(statusGreen); indicator.add(statusBlue); indicator.add(statusIndicatorReason);
+  }
+}
+
 void handleAppLight(uint8_t index) {
   JsonDocument doc;
   if (!parseBody(doc)) return;
@@ -257,39 +309,14 @@ void handleAppLight(uint8_t index) {
       obj["brightness"].as<int>() < 0 || obj["brightness"].as<int>() > 100) {
     sendError(400, "INVALID_LIGHT", "Strict tokens, revision, boolean power and integer brightness 0..100 required"); return;
   }
-  if (lightingSession != obj["deviceSession"].as<const char*>()) {
-    sendError(409, "SESSION_CHANGED", "Device restarted; fetch actual state"); return;
-  }
-  String id = obj["requestId"].as<const char*>();
-  bool power = obj["power"].as<bool>();
-  uint8_t brightness = obj["brightness"].as<int>();
-  uint64_t expected = obj["expectedRevision"].as<uint64_t>();
-  for (const auto& cached : lightCommands) {
-    if (cached.id == id) {
-      if (cached.zone != index || cached.power != power || cached.brightness != brightness || cached.expectedRevision != expected) {
-        sendError(409, "REQUEST_ID_REUSE", "Request ID already used for another setting"); return;
-      }
-      sendJson(200, cached.response); return;
-    }
-  }
-  if (houseLights[index].revision != expected) {
-    sendError(409, "REVISION_CONFLICT", "Zone changed; fetch actual state"); return;
-  }
-  if (!applyHouseLight(index, power, brightness)) {
-    sendError(503, "LIGHT_UNAVAILABLE", "PWM output unavailable; no success confirmed"); return;
-  }
-  houseLights[index].lastRequestId = id;
-  JsonDocument ack;
-  ack["accepted"] = true;
-  ack["requestId"] = id;
-  ack["zone"] = HOUSE_LIGHT_IDS[index];
-  ack["deviceSession"] = lightingSession;
-  ack["revision"] = houseLights[index].revision;
-  String response; serializeJson(ack, response);
-  auto& cached = lightCommands[nextLightCommand];
-  cached.id = id; cached.zone = index; cached.power = power; cached.brightness = brightness;
-  cached.expectedRevision = expected; cached.response = response;
-  nextLightCommand = (nextLightCommand + 1) % 32;
-  sendJson(200, response);
+  String code;
+  String response;
+  const int status = applyAppLight(index, obj["requestId"].as<const char*>(), obj["deviceSession"].as<const char*>(),
+      obj["expectedRevision"].as<uint64_t>(), obj["power"].as<bool>(), (uint8_t)obj["brightness"].as<int>(), response, code);
+  if (status == 200) { sendJson(200, response); return; }
+  if (code == "SESSION_CHANGED") sendError(409, "SESSION_CHANGED", "Device restarted; fetch actual state");
+  else if (code == "REQUEST_ID_REUSE") sendError(409, "REQUEST_ID_REUSE", "Request ID already used for another setting");
+  else if (code == "REVISION_CONFLICT") sendError(409, "REVISION_CONFLICT", "Zone changed; fetch actual state");
+  else sendError(503, "LIGHT_UNAVAILABLE", "PWM output unavailable; no success confirmed");
 }
 void handleReadOnlyIndicator() { sendError(403, "READ_ONLY_INDICATOR", "RGB status is automatic"); }

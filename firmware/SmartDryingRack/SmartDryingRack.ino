@@ -1235,6 +1235,8 @@ void handleBuzzerTest() {
 
 #include "Lighting.h"
 
+int applyBuzzerSetting(const String& requestId, bool enabled, String& response, String& code);
+
 // Preserve uploaded /api/config and /api/buzzer/test; add the existing Android toggle contract.
 void handleAppBuzzer() {
   JsonDocument doc;
@@ -1245,13 +1247,21 @@ void handleAppBuzzer() {
     sendError(400, "INVALID_REQUEST", "enabled boolean and requestId required"); return;
   }
   if (!buzzerAvailable) { sendError(503, "BUZZER_UNAVAILABLE", "Buzzer PWM unavailable"); return; }
-  String key = String("buzzer:") + obj["requestId"].as<const char*>();
-  bool enabled = obj["enabled"].as<bool>();
+  String response, code;
+  const int status = applyBuzzerSetting(obj["requestId"].as<const char*>(), obj["enabled"].as<bool>(), response, code);
+  if (status == 200) { sendJson(200, response); return; }
+  if (code == "REQUEST_ID_REUSE") sendError(409, "REQUEST_ID_REUSE", "Request ID already used");
+  else sendError(503, "BUZZER_TONE_FAILED", "Tone output failed; preference not confirmed");
+}
+
+// Shared by Wi-Fi and Bluetooth. Returns 200 with the acknowledgement, or 409/503 with a code.
+int applyBuzzerSetting(const String& requestId, bool enabled, String& response, String& code) {
+  String key = String("buzzer:") + requestId;
   String action = enabled ? "ENABLE" : "DISABLE";
   CommandRecord* previous = cachedResponse(key);
   if (previous) {
-    if (previous->action != action) { sendError(409, "REQUEST_ID_REUSE", "Request ID already used"); return; }
-    sendJson(previous->httpStatus, previous->response); return;
+    if (previous->action != action) { code = "REQUEST_ID_REUSE"; return 409; }
+    response = previous->response; return previous->httpStatus;
   }
   const bool previousPreference = BUZZER_ENABLED;
   BUZZER_ENABLED = enabled;
@@ -1259,11 +1269,11 @@ void handleAppBuzzer() {
   else if (enabled) startBuzzerPattern(BUZZER_TEST_HZ, 150, 100, 1, 1);
   if (buzzerToneFault) {
     BUZZER_ENABLED = previousPreference;
-    sendError(503, "BUZZER_TONE_FAILED", "Tone output failed; preference not confirmed"); return;
+    code = "BUZZER_TONE_FAILED"; return 503;
   }
-  String response = "{\"accepted\":true,\"buzzerEnabled\":" + String(enabled ? "true" : "false") + "}";
+  response = "{\"accepted\":true,\"buzzerEnabled\":" + String(enabled ? "true" : "false") + "}";
   cacheResponse(key, action, response, 200);
-  sendJson(200, response);
+  return 200;
 }
 
 void handleNotFound() { sendError(404, "NOT_FOUND", "Use /api/status, /api/commands, /api/config or /api/diagnostics"); }

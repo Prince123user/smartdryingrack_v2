@@ -67,7 +67,9 @@ class ControlViewModel @Inject constructor(
     private val rack: RackRepository,
     private val schedules: ScheduleRepository,
     private val settings: SettingsRepository,
-    private val controller: com.example.smartdryingrack.data.hardware.rest.WifiRackController
+    private val controller: com.example.smartdryingrack.data.hardware.rest.WifiRackController,
+    private val bluetooth: com.example.smartdryingrack.data.hardware.ble.BleRackController,
+    private val hybrid: com.example.smartdryingrack.data.hardware.HybridRackController
 ) : ViewModel(), ControlActions {
 
     private val rejection = MutableStateFlow<RejectReason?>(null)
@@ -89,7 +91,12 @@ class ControlViewModel @Inject constructor(
     private val deviceMessage = MutableStateFlow<String?>(null)
     private data class DeviceControls(val buzzer: Boolean?, val updating: Boolean, val message: String?, val raw: Int?, val reason: String?, val autoRequired: Boolean?, val available: Boolean?)
     private val settingsMessage = combine(deviceMessage, rack.modeMessage, controller.message) { local, mode, connection -> connection ?: mode ?: local }
-    private val buzzerPolicy = combine(controller.buzzerEnabled, controller.buzzerAutoRequired, controller.buzzerAvailable) { enabled, auto, available -> Triple(enabled, auto, available) }
+    private val wifiBuzzer = combine(controller.buzzerEnabled, controller.buzzerAutoRequired, controller.buzzerAvailable) { enabled, auto, available -> Triple(enabled, auto, available) }
+    private val bluetoothBuzzer = combine(bluetooth.buzzerEnabled, bluetooth.buzzerAutoRequired, bluetooth.buzzerAvailable) { enabled, auto, available -> Triple(enabled, auto, available) }
+    // The buzzer switch follows the active link, so it also works with Bluetooth only.
+    private val buzzerPolicy = combine(hybrid.activeLink, wifiBuzzer, bluetoothBuzzer) { link, wifi, ble ->
+        if (link == com.example.smartdryingrack.data.hardware.RackLink.BLUETOOTH) ble else wifi
+    }
     private val deviceControls = combine(buzzerPolicy, buzzerUpdating, settingsMessage, controller.rainRaw, controller.motionReason) { buzzer, updating, message, raw, reason ->
         DeviceControls(buzzer.first, updating, message, raw, reason, buzzer.second, buzzer.third)
     }
@@ -111,7 +118,10 @@ class ControlViewModel @Inject constructor(
         buzzerUpdating.value = true
         deviceMessage.value = null
         viewModelScope.launch {
-            try { controller.setBuzzer(enabled) }
+            try {
+                if (hybrid.activeLink.value == com.example.smartdryingrack.data.hardware.RackLink.BLUETOOTH) bluetooth.setBuzzer(enabled)
+                else controller.setBuzzer(enabled)
+            }
             catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 deviceMessage.value = if (e is com.example.smartdryingrack.data.hardware.rest.RackHttpException && e.statusCode == 503) "Buzzer output unavailable. Check device diagnostics before retrying." else "Buzzer setting not confirmed. " + com.example.smartdryingrack.data.hardware.rest.connectionFailureMessage(e)

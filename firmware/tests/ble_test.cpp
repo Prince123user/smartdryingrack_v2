@@ -78,8 +78,47 @@ int main() {
   result = request("not json");
   assert(!result["accepted"].as<bool>());
 
+  // House lights over Bluetooth: compact state that fits one notification, same revision and replay rules as Wi-Fi.
+  const String longId = "0123456789abcdef0123456789abcdef0123";  // UUID-length request ids, the app's worst case
+  for (uint8_t i = 0; i < 6; ++i) houseLights[i].lastRequestId = longId;
+  result = request("{\"requestId\":\"ble-l1\",\"type\":\"lights\"}");
+  assert(characteristic(RACK_BLE_RESULT_UUID)->getValue().length() <= 512);
+  assert(result["accepted"].as<bool>() && result["lights"]["s"] == lightingSession.c_str() && result["lights"]["z"].size() == 6);
+  assert(result["lights"]["i"].size() == 4);
+  for (uint8_t i = 0; i < 6; ++i) houseLights[i].lastRequestId = "";
+  uint64_t rev = houseLights[0].revision;
+  String change = String("{\"requestId\":\"ble-l2\",\"type\":\"light\",\"zone\":\"front\",\"session\":\"") + lightingSession +
+      "\",\"rev\":" + String((unsigned long)rev) + ",\"power\":true,\"brightness\":40}";
+  result = request(change);
+  assert(result["accepted"].as<bool>() && houseLights[0].power && houseLights[0].brightness == 40);
+  assert(result["rev"].as<uint64_t>() == houseLights[0].revision && houseLights[0].lastRequestId == "ble-l2");
+  assert(pwmDuty[HOUSE_LIGHT_PINS[0]] == houseLightOutputDuty(0, true, 40));
+  const uint64_t after = houseLights[0].revision;
+  result = request(change);  // Replayed id: same answer, no second change.
+  assert(result["accepted"].as<bool>() && houseLights[0].revision == after);
+  result = request(String("{\"requestId\":\"ble-l3\",\"type\":\"light\",\"zone\":\"front\",\"session\":\"") + lightingSession +
+      "\",\"rev\":" + String((unsigned long)rev) + ",\"power\":false,\"brightness\":40}");
+  assert(!result["accepted"].as<bool>() && result["reason"] == "REVISION_CONFLICT" && houseLights[0].power);
+  result = request("{\"requestId\":\"ble-l4\",\"type\":\"light\",\"zone\":\"front\",\"session\":\"old\",\"rev\":0,\"power\":false,\"brightness\":0}");
+  assert(!result["accepted"].as<bool>() && result["reason"] == "SESSION_CHANGED");
+  result = request("{\"requestId\":\"ble-l5\",\"type\":\"light\",\"zone\":\"system_status\",\"session\":\"x\",\"rev\":0,\"power\":false,\"brightness\":0}");
+  assert(!result["accepted"].as<bool>() && result["reason"] == "INVALID_LIGHT");
+
+  // Buzzer preference over Bluetooth, reported in the status.
+  setOperatingMode(MODE_MANUAL);
+  result = request("{\"requestId\":\"ble-b1\",\"type\":\"buzzer\",\"enabled\":false}");
+  assert(result["accepted"].as<bool>() && !BUZZER_ENABLED);
+  lastBleStatusAt = 0; updateBle();
+  status = parse(characteristic(RACK_BLE_STATUS_UUID)->getValue());
+  assert(!status["buzzerEnabled"].as<bool>() && status["buzzerAvailable"].as<bool>() && status["buzzerAutoRequired"].as<bool>());
+  assert(characteristic(RACK_BLE_STATUS_UUID)->getValue().length() <= 514);
+  result = request("{\"requestId\":\"ble-b1\",\"type\":\"buzzer\",\"enabled\":true}");
+  assert(!result["accepted"].as<bool>() && result["reason"] == "REQUEST_ID_REUSE" && !BUZZER_ENABLED);
+  result = request("{\"requestId\":\"ble-b2\",\"type\":\"buzzer\",\"enabled\":true}");
+  assert(result["accepted"].as<bool>() && BUZZER_ENABLED);
+
   // Unconfigured Wi-Fi waits for Bluetooth setup instead of joining a placeholder network.
   fakeNvs.clear(); WIFI_SSID = "REPLACE_WITH_WIFI_NAME"; loadWifiCredentials();
   begins = WiFi.begins; beginWifi(); assert(WiFi.begins == begins && !wifiConfigured());
-  std::cout << "PASS BLE passkey security, status, shared command safety/replay, mode and Wi-Fi provisioning\n";
+  std::cout << "PASS BLE passkey security, status, shared command safety/replay, mode, Wi-Fi provisioning, house lights and buzzer\n";
 }

@@ -1,5 +1,10 @@
 package com.example.smartdryingrack.data.hardware.ble
 
+import com.example.smartdryingrack.data.hardware.rest.LightingProtocolException
+import com.example.smartdryingrack.data.hardware.rest.RackHttpException
+import com.example.smartdryingrack.domain.model.LightingAcknowledgement
+import com.example.smartdryingrack.domain.model.LightingSnapshot
+import com.example.smartdryingrack.domain.model.LightingUpdate
 import android.Manifest
 import android.annotation.SuppressLint
 import android.bluetooth.BluetoothDevice
@@ -101,6 +106,12 @@ class BleRackController @Inject constructor(
     private val _stopLatched = MutableStateFlow<Boolean?>(null)
     override val stopLatched = _stopLatched.asStateFlow()
     override val canAttemptStop: Boolean get() = connection.value == ConnectionState.ONLINE
+    private val _buzzerEnabled = MutableStateFlow<Boolean?>(null)
+    val buzzerEnabled = _buzzerEnabled.asStateFlow()
+    private val _buzzerAvailable = MutableStateFlow<Boolean?>(null)
+    val buzzerAvailable = _buzzerAvailable.asStateFlow()
+    private val _buzzerAutoRequired = MutableStateFlow<Boolean?>(null)
+    val buzzerAutoRequired = _buzzerAutoRequired.asStateFlow()
 
     val supported: Boolean get() = bluetooth?.adapter != null
     val enabled: Boolean get() = bluetooth?.adapter?.isEnabled == true
@@ -274,6 +285,9 @@ class BleRackController @Inject constructor(
         _stopLatched.value = status.stopLatched
         _rackWifi.value = status.wifi
         _deviceId.value = status.deviceId
+        _buzzerEnabled.value = status.buzzerEnabled
+        _buzzerAvailable.value = status.buzzerAvailable
+        _buzzerAutoRequired.value = status.buzzerAutoRequired
         status.deviceId?.let(credentials::rememberDeviceId)
         if (connection.value != ConnectionState.ONLINE) _message.value = null
         connection.value = ConnectionState.ONLINE
@@ -321,11 +335,10 @@ class BleRackController @Inject constructor(
     }
 
     /** Writes a request and waits for its RESULT. One retry reuses the id, so the rack acts at most once. */
-    private suspend fun request(body: (String) -> String): BleResult {
+    private suspend fun request(id: String = newBleRequestId(), body: (String) -> String): BleResult {
         check(connection.value == ConnectionState.ONLINE) { "Rack is not connected over Bluetooth." }
         val g = gatt ?: throw IOException("Rack is not connected over Bluetooth.")
         val c = control ?: throw IOException("Rack is not connected over Bluetooth.")
-        val id = newBleRequestId()
         val bytes = body(id).toByteArray()
         return coroutineScope {
             val answer = async(start = CoroutineStart.UNDISPATCHED) { results.first { it.requestId == id } }
@@ -351,6 +364,44 @@ class BleRackController @Inject constructor(
         val result = request { modeRequest(it, mode) }
         if (!result.accepted) throw IOException("Rack refused the mode change.")
         _deviceMode.value = mode
+    }
+
+    /** House-light state over Bluetooth (firmware 1.2.0+; older firmware reports no lighting support). */
+    suspend fun fetchLights(): LightingSnapshot {
+        val result = request { lightsRequest(it) }
+        if (!result.accepted) {
+            if (result.reason == "UNKNOWN_TYPE") throw RackHttpException(501)
+            throw IOException("The rack did not report its house lights over Bluetooth.")
+        }
+        val body = result.lights ?: throw IOException("The rack did not report its house lights over Bluetooth.")
+        return try { parseCompactLights(body) } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            throw LightingProtocolException("The rack sent invalid house-light data over Bluetooth.")
+        }
+    }
+
+    /** Same revision and replay rules as Wi-Fi: the change's own id is the Bluetooth request id. */
+    suspend fun updateLight(update: LightingUpdate): LightingAcknowledgement {
+        val result = request(update.requestId) { lightRequest(update) }
+        if (!result.accepted) throw IOException(when (result.reason) {
+            "REVISION_CONFLICT" -> "This light was changed elsewhere. Refresh and try again."
+            "SESSION_CHANGED" -> "The rack restarted. Review its lights before retrying."
+            "LIGHT_UNAVAILABLE" -> "This light's output is unavailable. Check the wiring."
+            "UNKNOWN_TYPE" -> "Update the rack firmware to 1.2.0 to control lights over Bluetooth."
+            else -> "The rack rejected this light change."
+        })
+        val revision = result.revision ?: throw IOException("The rack did not confirm the light change.")
+        return LightingAcknowledgement(update.requestId, update.zone, update.deviceSession, revision)
+    }
+
+    /** MANUAL-mode sound preference over Bluetooth (firmware 1.2.0+). */
+    suspend fun setBuzzer(enabled: Boolean): Boolean {
+        check(_buzzerEnabled.value != null) { "Update the rack firmware to 1.2.0 to change the buzzer over Bluetooth." }
+        val result = request { buzzerRequest(it, enabled) }
+        if (!result.accepted) throw if (result.reason == "BUZZER_UNAVAILABLE" || result.reason == "BUZZER_TONE_FAILED")
+            com.example.smartdryingrack.data.hardware.rest.RackHttpException(503) else IOException("The rack did not confirm the buzzer setting.")
+        _buzzerEnabled.value = enabled
+        return enabled
     }
 
     /** Sends Wi-Fi credentials; the rack saves them and joins immediately. */
@@ -407,6 +458,9 @@ class BleRackController @Inject constructor(
         _deviceMode.value = null
         _modeSupported.value = false
         _stopLatched.value = null
+        _buzzerEnabled.value = null
+        _buzzerAvailable.value = null
+        _buzzerAutoRequired.value = null
     }
 
     private companion object {
