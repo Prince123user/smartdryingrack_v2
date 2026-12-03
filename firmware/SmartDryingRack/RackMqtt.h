@@ -315,6 +315,8 @@ void connectMqtt() {
 void updateMqtt() {
   if (!mqttSettings.enabled || WiFi.status() != WL_CONNECTED) return;
   if (!mqtt.connected()) {
+    // Connecting (TLS) can block loop() for seconds; never start it while the rack moves.
+    if (moving) return;
     if (mqttAttempted && millis() - mqttLastAttemptAt < MQTT_RETRY_MS) return;
     connectMqtt();
     if (!mqtt.connected()) return;

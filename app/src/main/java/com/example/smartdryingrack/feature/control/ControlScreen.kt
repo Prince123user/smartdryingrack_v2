@@ -48,7 +48,6 @@ import com.example.smartdryingrack.core.designsystem.EmergencyStopButton
 import com.example.smartdryingrack.core.designsystem.FuturisticToggle
 import com.example.smartdryingrack.core.designsystem.GlassCard
 import com.example.smartdryingrack.core.designsystem.ModeSelector
-import com.example.smartdryingrack.core.designsystem.RackControlButton
 import com.example.smartdryingrack.core.designsystem.ScreenColumn
 import com.example.smartdryingrack.domain.model.RackAction
 import com.example.smartdryingrack.domain.model.ConnectionState
@@ -125,9 +124,8 @@ fun ControlScreen(state: ControlUiState, actions: ControlActions, onHouseLights:
             style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary) }
         state.motionReason?.let { Text("Device movement reason: " + it.lowercase().replace('_', ' '),
             style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary) }
-        RackControlButton("Stop", { actions.send(RackAction.STOP) },
-            enabled = state.availability.stop == null, modifier = Modifier.fillMaxWidth(), accent = AppColors.Warning)
-
+        // One stop button: the rack latches every STOP the same way, so a second,
+        // weaker "Stop" only invited choosing the wrong one under pressure.
         EmergencyStopButton(onClick = actions::emergencyStop, modifier = Modifier.fillMaxWidth())
 
         state.rejection?.let {

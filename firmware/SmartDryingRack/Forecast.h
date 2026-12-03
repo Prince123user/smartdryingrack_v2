@@ -102,7 +102,8 @@ int parseForecastPeak(const String& body) {
 }
 
 void updateForecast() {
-  if (!forecastEnabled || WiFi.status() != WL_CONNECTED) return;
+  // The fetch can block loop() for seconds; never start it while the rack moves.
+  if (!forecastEnabled || WiFi.status() != WL_CONNECTED || moving) return;
   const unsigned long wait = forecastLastOk ? FORECAST_PERIOD_MS : FORECAST_RETRY_MS;
   if (forecastAttempted && millis() - forecastLastAttemptAt < wait) return;
   forecastAttempted = true;

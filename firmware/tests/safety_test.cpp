@@ -55,7 +55,8 @@ int main() {
 
   // Fetch: peak of the next three hours, Open-Meteo null hours skipped.
   fakeHttpBody = "{\"hourly\":{\"time\":[\"a\",\"b\",\"c\"],\"precipitation_probability\":[10,null,70]}}";
-  httpUrls.clear(); updateForecast();
+  httpUrls.clear(); updateForecast(); assert(httpUrls.empty());  // Never while the rack moves.
+  moving = false; rackState = RETRACTED; updateForecast();
   assert(httpUrls.size() == 1 && httpUrls[0].find("latitude=14.600") != std::string::npos);
   assert(forecastPeakProbability == 70 && forecastRainLikely());
   updateForecast(); assert(httpUrls.size() == 1);  // Not again within 15 minutes.

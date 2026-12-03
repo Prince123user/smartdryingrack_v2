@@ -47,6 +47,8 @@ class RackSettingsSync @Inject constructor(
     private val _forecastSyncProblem = MutableStateFlow<String?>(null)
     val forecastSyncProblem = _forecastSyncProblem.asStateFlow()
     private var applied: Pair<String, RackForecastSetting>? = null
+    /** Peak rain chance from the rack's own forecast (firmware 1.2+), when it has a fresh one. */
+    val rackForecastProbability get() = wifi.rackForecast.value
 
     fun start(scope: CoroutineScope) {
         scope.launch {

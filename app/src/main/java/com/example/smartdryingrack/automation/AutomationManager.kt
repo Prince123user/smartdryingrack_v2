@@ -124,9 +124,13 @@ class AutomationManager @Inject constructor(
         }
 
         val nowMs = System.currentTimeMillis()
-        val probability = weather.forecast.value
+        val phoneProbability = weather.forecast.value
             ?.takeIf { s.useWeather && !it.isSimulated && it.forecastTime - nowMs in 0..FORECAST_LOOKAHEAD_MS }
             ?.rainProbability
+        // The rack refuses EXTEND in AUTO while its own forecast says rain; decide with the same
+        // information so a schedule waits instead of sending a command the rack must reject.
+        val rackProbability = rackSettingsSync.rackForecastProbability?.takeIf { s.useWeather }
+        val probability = listOfNotNull(phoneProbability, rackProbability).maxOrNull()
 
         val decision = engine.decide(
             DecisionInput(

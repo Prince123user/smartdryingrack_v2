@@ -311,6 +311,21 @@ const char* motionReason = "BOOT";
 const char* positionFault = nullptr;
 bool faultDuringRetract = false;  // A failed retraction is not retried automatically.
 bool failSafeEnabled = true;
+// A RETRACT command (from the app, a schedule, MQTT or Home Assistant) means
+// "keep it in": AUTO does not extend again until an EXTEND command or a switch
+// from MANUAL to AUTO. Without this, AUTO re-extended 10 s after every phone
+// schedule or forecast retraction and the rack swung in and out repeatedly.
+bool autoExtendHeld = false;
+
+// Last angle written to the servo, kept across watchdog, OTA and software
+// restarts (RTC memory survives those, not a power cut). A warm restart then
+// retracts slowly from where the rack really is instead of jumping.
+constexpr uint32_t RTC_SERVO_MAGIC = 0x52414b31;  // "RAK1"
+RTC_NOINIT_ATTR uint32_t rtcServoMagic;
+RTC_NOINIT_ATTR int32_t rtcServoAngle;
+// A loop() pause longer than this (Wi-Fi, TLS, forecast) restarts the move
+// from the current angle at normal speed instead of catching up in one jump.
+constexpr unsigned long SERVO_STALL_MS = 200;
 
 float temperatureC = NAN;
 float humidityPercent = NAN;
@@ -521,6 +536,12 @@ bool dhtReady() {
   return dhtValid && millis() - lastDhtSuccessAt <= DHT_MAX_AGE_MS;
 }
 
+void writeServo(int angle) {
+  rackServo.write(angle);
+  rtcServoAngle = angle;
+  rtcServoMagic = RTC_SERVO_MAGIC;
+}
+
 void setServoError() {
   moving = false;
   bootRetraction = false;
@@ -609,11 +630,21 @@ void updatePosition() {
 }
 
 void beginBootRetraction() {
-  // There is no position sensor. Move to the conservative angle immediately,
-  // then expose RETRACTING until the configured travel window has elapsed.
+  // After a watchdog, OTA or software restart the last servo angle is known:
+  // hold it, then retract at the normal slow speed.
+  const bool warm = esp_reset_reason() != ESP_RST_POWERON && rtcServoMagic == RTC_SERVO_MAGIC &&
+      rtcServoAngle >= 0 && rtcServoAngle <= 180;
+  if (warm && rtcServoAngle != RETRACT_ANGLE) {
+    currentAngle = rtcServoAngle;
+    writeServo(currentAngle);
+    beginMotionFor(true, "BOOT");
+    return;
+  }
+  // Power-on: there is no position memory. Move to the conservative angle
+  // immediately, then expose RETRACTING until the travel window has elapsed.
   currentAngle = RETRACT_ANGLE;
   targetAngle = RETRACT_ANGLE;
-  rackServo.write(RETRACT_ANGLE);
+  writeServo(RETRACT_ANGLE);
   moving = true;
   bootRetraction = true;
   motionStartedAt = millis();
@@ -652,6 +683,14 @@ void updateServo() {
     }
     return;
   }
+  if (now - lastServoStepAt > SERVO_STALL_MS && currentAngle != targetAngle) {
+    // loop() was blocked: continue from here at normal speed, never jump.
+    motionStartAngle = currentAngle;
+    motionStartedAt = now;
+    motionDuration = max(1000UL, (unsigned long)abs(targetAngle - currentAngle) * 1000UL / max(1, SERVO_SPEED_DEG_PER_SECOND));
+    lastServoStepAt = now;
+    return;
+  }
   if (elapsed >= MAX_MOTION_TIME_MS && currentAngle != targetAngle) {
     setServoError();  // Hold last commanded angle; do not jump to endpoint.
     return;
@@ -661,7 +700,7 @@ void updateServo() {
   const unsigned long travel = min((unsigned long)abs(targetAngle - motionStartAngle),
       elapsed * (unsigned long)SERVO_SPEED_DEG_PER_SECOND / 1000UL);
   currentAngle = motionStartAngle + (targetAngle >= motionStartAngle ? (int)travel : -(int)travel);
-  rackServo.write(currentAngle);
+  writeServo(currentAngle);
   if (currentAngle == targetAngle) {
     if (!limitConfirmed(targetAngle == RETRACT_ANGLE, elapsed, motionDuration)) return;
     moving = false;
@@ -783,7 +822,7 @@ void updateAutomation() {
   }
   // A single wet sample cancels dry readiness, before wet debounce completes.
   bool ready = operatingMode == MODE_AUTO && !rainWet && !rainConfirmed && !forecastRainLikely() &&
-      clearReadings >= RAIN_CLEAR_READINGS && dhtReady() &&
+      clearReadings >= RAIN_CLEAR_READINGS && dhtReady() && !autoExtendHeld &&
       rackState == RETRACTED && !moving;
   if (!ready) { dryTimerRunning = false; return; }
   if (!dryTimerRunning) {
@@ -889,6 +928,7 @@ void handleStatus() {
     doc["dhtValid"] = false;
     doc["mode"] = modeName();
     doc["stopLatched"] = stopLatched;
+    doc["autoExtendHeld"] = autoExtendHeld;
     doc["positionSource"] = positionMeasured() ? "LIMIT_SWITCH" : "COMMAND_ESTIMATE";
     doc["positionMeasured"] = positionMeasured();
     doc["motionReason"] = motionReason;
@@ -927,6 +967,7 @@ void handleStatus() {
   body += ",\"buzzerAutoRequired\":true";
   body += ",\"buzzerEffectiveEnabled\":" + String(buzzerSoundEnabled() ? "true" : "false");
   body += ",\"stopLatched\":" + String(stopLatched ? "true" : "false");
+  body += ",\"autoExtendHeld\":" + String(autoExtendHeld ? "true" : "false");
   body += "}";
   sendJson(200, body);
 }
@@ -975,6 +1016,7 @@ String executeCommand(const String& action) {
     else if (rackState == RETRACTED && !moving) response = statusJson(false, "ALREADY_RETRACTED");
     else {
       stopLatched = false;
+      autoExtendHeld = true;
       beginMotionFor(true, "COMMAND");
       response = statusJson(true);
     }
@@ -982,9 +1024,12 @@ String executeCommand(const String& action) {
     if (!rackServo.attached()) response = statusJson(false, "SERVO_UNAVAILABLE");
     else if (RAIN_PROTECTION_ENABLED && rainConfirmed) response = statusJson(false, "RAIN_PROTECTION");
     else if (!dhtReady()) response = statusJson(false, "SENSOR_UNAVAILABLE");
+    // AUTO would retract again at once for the forecast; refuse instead of swinging.
+    else if (operatingMode == MODE_AUTO && failSafeEnabled && forecastRainLikely()) response = statusJson(false, "FORECAST_RAIN");
     else if ((rackState == EXTENDED) && !moving) response = statusJson(false, "ALREADY_EXTENDED");
     else {
       stopLatched = false;
+      autoExtendHeld = false;
       beginMotionFor(false, "COMMAND");
       response = statusJson(true);
     }
@@ -995,6 +1040,7 @@ String executeCommand(const String& action) {
 }
 
 void setOperatingMode(OperatingMode mode) {
+  if (mode == MODE_AUTO && operatingMode != MODE_AUTO) autoExtendHeld = false;
   operatingMode = mode;
   dryTimerRunning = false;
   if (!buzzerSoundEnabled()) stopBuzzer();
@@ -1134,6 +1180,7 @@ void handleDiagnostics() {
   doc["buzzerToneFault"] = buzzerToneFault;
   doc["buzzerVolumePercent"] = BUZZER_VOLUME_PERCENT;
   doc["dryTimerRunning"] = dryTimerRunning;
+  doc["autoExtendHeld"] = autoExtendHeld;
   doc["dryDelayMs"] = AUTO_EXTEND_DRY_DELAY_MS;
   doc["firmwareVersion"] = FIRMWARE_VERSION;
   doc["resetReason"] = resetReasonName();

@@ -4,6 +4,13 @@ Current release: **1.2.0** (security, safety and connectivity). The 1.1.x notes 
 
 ## Release 1.2.0
 
+### Motion safety and conflicting commands
+
+- **A RETRACT command holds the rack in, even in AUTO.** Before, AUTO extended again 10 s after any commanded retraction (phone schedule, phone forecast, MQTT, Home Assistant), so the rack could swing in and out repeatedly. Now AUTO waits until an EXTEND command or a switch from MANUAL to AUTO. `GET /api/status` reports `"autoExtendHeld"`.
+- **No EXTEND into a rain forecast in AUTO.** While the rack's own forecast says rain is likely, EXTEND is refused with reason `FORECAST_RAIN` instead of being accepted and then undone. MANUAL keeps full control.
+- **No servo jump after a pause.** If `loop()` is blocked (Wi-Fi, TLS, forecast), the move continues from where it is at normal speed. Before, it caught up in one jump at full servo speed. The forecast fetch and MQTT reconnects are no longer started while the rack moves.
+- **Slow retraction after a warm restart.** The last servo angle is kept in RTC memory. After a watchdog, OTA or software restart, the rack holds that angle and retracts at normal speed instead of slamming to 0°. After a power cut the position is unknown, and the rack still moves straight to the retracted angle.
+
 **Before uploading:** install the extra library **PubSubClient 2.8** and choose **Tools → Partition Scheme → "Minimal SPIFFS (1.9MB APP with OTA/190KB SPIFFS)"**. The previous "Huge APP" scheme still works, but has no room for over-the-air updates. The sketch is now split into several files in `firmware/SmartDryingRack/` (`Security.h`, `Lighting.h`, `BleLink.h`, `Forecast.h`, `RackMqtt.h`, `RackOta.h`); keep them together and open the folder, not a single file.
 
 **This build has been host-simulated, not compiled for the ESP32 in this repository's working environment and not tested on hardware.** The GitHub Actions job `firmware-esp32` compiles it for the real board on every push; check that it is green before flashing.
