@@ -23,8 +23,17 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Build, unit tests, lint and release (R8) build
-        run: ./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug :app:assembleRelease
+      # Robolectric downloads its Android framework jars from Maven Central at test
+      # time; keep them between runs so a network hiccup cannot fail the tests.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
+          restore-keys: robolectric-
+      - name: Build, lint and release (R8) build
+        run: ./gradlew --no-daemon :app:assembleDebug :app:lintDebug :app:assembleRelease
+      - name: Unit and UI tests (one retry for a failed Robolectric download)
+        run: ./gradlew --no-daemon :app:testDebugUnitTest || ./gradlew --no-daemon :app:testDebugUnitTest
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v4
