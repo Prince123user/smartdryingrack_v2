@@ -112,7 +112,7 @@ fun BluetoothPanel(viewModel: BluetoothViewModel = hiltViewModel()) {
                         }
                     }
                 }
-                Text("Android will ask for the rack's 6-digit Bluetooth passkey (BLE_PASSKEY in the firmware).",
+                Text("Android will ask for the rack's 6-digit Bluetooth passkey. It is printed on the Arduino Serial Monitor (115200 baud) when the rack starts: ‘Bluetooth pairing passkey: …’.",
                     color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
             }
             else -> {
