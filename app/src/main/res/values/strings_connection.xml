@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Bluetooth -->
+    <string name="bluetooth">Bluetooth</string>
+    <string name="ble_unsupported">This phone has no Bluetooth LE</string>
+    <string name="ble_intro">Control the rack nearby without Wi-Fi, and set up its Wi-Fi</string>
+    <string name="ble_in_use">connected · in use while Wi-Fi is down</string>
+    <string name="ble_standing_by">connected · standing by</string>
+    <string name="ble_connecting">connecting…</string>
+    <string name="ble_out_of_range">out of range · retrying</string>
+    <string name="ble_not_connected">not connected</string>
+    <string name="ble_allow">Allow Bluetooth access</string>
+    <string name="ble_turn_on">Turn on Bluetooth</string>
+    <string name="ble_find">Find racks nearby</string>
+    <string name="ble_search_again">Search again</string>
+    <string name="ble_searching">Searching nearby…</string>
+    <string name="ble_none_found">No rack found. Stay within a few metres of a powered rack running Bluetooth firmware.</string>
+    <string name="ble_none_found_location">No rack found. Stay within a few metres of a powered rack running Bluetooth firmware, and turn on Location.</string>
+    <string name="ble_pair">Pair %1$s</string>
+    <string name="ble_passkey_hint">Android will ask for the rack’s 6-digit Bluetooth passkey. It is printed on the Arduino Serial Monitor (115200 baud) when the rack starts: ‘Bluetooth pairing passkey: …’.</string>
+    <string name="ble_connect">Connect</string>
+    <string name="ble_forget">Forget this rack</string>
+    <string name="ble_forget_title">Forget this rack?</string>
+    <string name="ble_forget_body">The app stops using Bluetooth for this rack. To use Bluetooth again you will need to search and pair it again with its passkey. Wi-Fi settings already saved on the rack are kept.</string>
+    <string name="ble_forget_confirm">Forget</string>
+
+    <!-- Rack Wi-Fi setup over Bluetooth -->
+    <string name="wifi_setup_title">Rack Wi-Fi setup</string>
+    <string name="wifi_connected_to">Connected to %1$s at %2$s</string>
+    <string name="wifi_joining">Trying to join %1$s…</string>
+    <string name="wifi_not_set_up">Not set up yet</string>
+    <string name="wifi_waiting">Waiting for the rack…</string>
+    <string name="wifi_ssid">Wi-Fi network name</string>
+    <string name="wifi_password">Wi-Fi password</string>
+    <string name="show_password">Show password</string>
+    <string name="hide_password">Hide password</string>
+    <string name="wifi_send">Send Wi-Fi to rack</string>
+    <string name="wifi_sending">Setting up…</string>
+    <string name="wifi_note">The ESP32 only joins 2.4 GHz networks. The password is sent over the encrypted, paired Bluetooth link.</string>
+
+    <!-- First-time setup -->
+    <string name="setup_title">Set up your rack</string>
+    <string name="setup_step">Step %1$d of %2$d · %3$s</string>
+    <string name="setup_step_bluetooth">Bluetooth</string>
+    <string name="setup_step_pair">Pair</string>
+    <string name="setup_step_wifi">Wi-Fi</string>
+    <string name="setup_step_done">Done</string>
+    <string name="setup_bluetooth_heading">Allow Bluetooth</string>
+    <string name="setup_bluetooth_body">A new rack is set up over Bluetooth. The app needs permission to find and connect to racks nearby. Bluetooth is only used for your rack.</string>
+    <string name="setup_bluetooth_ready">Bluetooth is ready.</string>
+    <string name="setup_bluetooth_unsupported">This phone has no Bluetooth LE, so it cannot pair with the rack. If the rack is already on your Wi-Fi, connect to it by address instead.</string>
+    <string name="setup_pair_heading">Find and pair the rack</string>
+    <string name="setup_pair_body">Power the rack and stay within a few metres of it. When Android asks for a passkey, enter the 6-digit number from the Serial Monitor.</string>
+    <string name="setup_pair_done">Paired and connected to %1$s.</string>
+    <string name="setup_wifi_heading">Connect the rack to Wi-Fi</string>
+    <string name="setup_wifi_body">Optional. On Wi-Fi the rack can be used from anywhere in your home, check the weather forecast itself, and receive updates. Without Wi-Fi it still works over Bluetooth nearby.</string>
+    <string name="setup_wifi_skip">Skip, use Bluetooth only</string>
+    <string name="setup_wifi_lost">The Bluetooth connection to the rack was lost. Move closer, or go back to pair again.</string>
+    <string name="setup_done_heading">Your rack is ready</string>
+    <string name="setup_done_bluetooth">Bluetooth: %1$s</string>
+    <string name="setup_done_wifi">Wi-Fi: %1$s</string>
+    <string name="setup_done_wifi_none">not set up (you can add it later in Settings → Device)</string>
+    <string name="setup_works_bluetooth_title">Works over Bluetooth nearby</string>
+    <string name="setup_works_bluetooth">Extend, retract and stop · Auto and manual mode · Temperature, humidity and rain · House lights and buzzer</string>
+    <string name="setup_works_wifi_title">Needs the rack on Wi-Fi</string>
+    <string name="setup_works_wifi">Control from anywhere in your home · Rack’s own weather forecast · Remote access and Home Assistant · Updates over Wi-Fi</string>
+    <string name="setup_open_home">Open Home</string>
+    <string name="setup_later">Set up later</string>
+    <string name="setup_later_note">Without a connected rack the app shows no live readings and cannot move the rack.</string>
+    <string name="setup_by_address">Connect by Wi-Fi address instead</string>
+    <string name="setup_by_address_hide">Hide Wi-Fi address option</string>
+    <string name="back">Back</string>
+    <string name="next">Next</string>
+    <string name="continue_label">Continue</string>
+    <string name="retry">Try again</string>
+
+    <!-- Welcome and introduction -->
+    <string name="welcome_title">SMART\nDRYING RACK</string>
+    <string name="welcome_tagline">Smart. Safe. Automatic.</string>
+    <string name="welcome_body">Automatically protects your clothes\nby retracting the rack when rain is detected.</string>
+    <string name="welcome_get_started">Get Started</string>
+    <string name="welcome_have_device">I already have a rack</string>
+    <string name="welcome_artwork">Illustration of a motorized drying rack with hanging laundry</string>
+    <string name="intro_monitoring_title">Smart Monitoring</string>
+    <string name="intro_monitoring_body">Keep track of your drying environment\nin real time.</string>
+    <string name="intro_rain_title">Rain Protection</string>
+    <string name="intro_rain_body">Automatically retracts the rack\nwhen rain is detected.</string>
+    <string name="intro_readings_note">Illustrative readings</string>
+    <string name="intro_skip">Skip</string>
+    <string name="sensor_temperature">Temperature</string>
+    <string name="sensor_humidity">Humidity</string>
+    <string name="sensor_rain_status">Rain status</string>
+    <string name="sensor_no_rain">No rain</string>
+    <!-- Alerts -->
+    <string name="alerts_filter_all">All alerts</string>
+    <string name="alerts_filter_activity">All activity</string>
+    <string name="alerts_unread">New</string>
+    <string name="alerts_read">Read</string>
+    <string name="alerts_read_note">Read means acknowledged, not physically resolved.</string>
+    <string name="alerts_empty_title">No new alerts</string>
+    <string name="alerts_empty_body">Rain, sensor and connection events will appear here when recorded.</string>
+    <string name="alerts_empty_activity_title">No new activity</string>
+    <string name="alerts_empty_activity_body">Connection changes and accepted commands will appear here.</string>
+    <string name="alerts_mark_all">Mark all read</string>
+    <string name="alerts_clear">Clear history</string>
+    <string name="alerts_clear_title">Clear local history?</string>
+    <string name="alerts_clear_body">This removes saved events from both Alerts and History on this phone.</string>
+    <string name="alerts_clear_confirm">Clear</string>
+    <string name="alerts_open">Alerts, %1$d unread</string>
+
+    <!-- Top bar and connection chip -->
+    <string name="title_home">Smart Drying Rack</string>
+    <string name="title_control">Control</string>
+    <string name="title_alerts">Alerts</string>
+    <string name="title_history">History</string>
+    <string name="title_settings">Settings</string>
+    <string name="title_house_lights">House Lights</string>
+    <string name="notifications">Notifications</string>
+    <string name="settings">Settings</string>
+    <string name="connection_wifi">Wi-Fi</string>
+    <string name="connection_bluetooth">Bluetooth</string>
+    <string name="connection_remote">Remote</string>
+    <string name="connection_connecting">Connecting</string>
+    <string name="connection_offline">Offline</string>
+    <string name="connection_chip_description">Connection: %1$s. Opens device settings.</string>
+</resources>

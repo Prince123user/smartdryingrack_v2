@@ -13,20 +13,24 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import javax.inject.Inject
 
-data class AlertsUiState(val filter: AlertCategory? = null, val alerts: List<RackEvent> = emptyList())
+/** [allActivity] also lists accepted commands and connection changes, not only alerts. */
+data class AlertsUiState(val filter: AlertCategory? = null, val allActivity: Boolean = false, val alerts: List<RackEvent> = emptyList())
 
 @HiltViewModel
 class AlertsViewModel @Inject constructor(private val log: EventLog) : ViewModel() {
     private val filter = MutableStateFlow<AlertCategory?>(null)
+    private val allActivity = MutableStateFlow(false)
 
-    val uiState: StateFlow<AlertsUiState> = combine(log.events, filter) { events, f ->
+    val uiState: StateFlow<AlertsUiState> = combine(log.events, filter, allActivity) { events, f, all ->
         AlertsUiState(
-            filter = f,
-            alerts = events.filter { it.type.isAlert && (f == null || it.type.category == f) }
+            filter = f.takeUnless { all },
+            allActivity = all,
+            alerts = if (all) events else events.filter { it.type.isAlert && (f == null || it.type.category == f) }
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AlertsUiState())
 
-    fun setFilter(category: AlertCategory?) { filter.value = category }
+    fun setFilter(category: AlertCategory?) { filter.value = category; allActivity.value = false }
+    fun showAllActivity() { allActivity.value = true }
     fun markRead(id: Long) = log.markRead(id)
     fun markAllRead() = log.markAllRead()
     fun clearAll() = log.clear()

@@ -116,8 +116,6 @@
     <string name="filter_schedule">Schedule</string>
     <string name="mark_all_read">Mark all read</string>
     <string name="clear_all">Clear all</string>
-    <string name="alerts_empty_title">No alerts yet</string>
-    <string name="alerts_empty_body">Rain, drying, and device events will show up here.</string>
     <string name="unread">Unread</string>
 
     <string name="ev_rain_detected_t">Rain detected</string>

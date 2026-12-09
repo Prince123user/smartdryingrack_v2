@@ -26,7 +26,9 @@ import java.io.File
 @Config(sdk = [34], application = SmartDryingRackApp::class, qualifiers = "w390dp-h844dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NavigationRenderTest {
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    val compose = createAndroidComposeRule<MainActivity>()
+    // Existing users: onboarding already done before the activity starts.
+    @get:Rule val rules: org.junit.rules.RuleChain = org.junit.rules.RuleChain.outerRule(OnboardingDone).around(compose)
 
     private fun capture(name: String, heading: String = "Smart Drying Rack") {
         compose.mainClock.advanceTimeBy(500)
@@ -52,22 +54,27 @@ class NavigationRenderTest {
         capture("01-home")
         compose.onNodeWithText("Control").performClick()
         compose.onNodeWithText("Extend").assertExists()
-        capture("02-control")
-        compose.onNodeWithText("Alerts").performClick()
+        capture("02-control", "Control")
+        compose.onNode(hasContentDescription("Alerts") and hasClickAction()).performClick()
         compose.onNodeWithText("No new alerts").assertExists()
-        capture("03-alerts")
+        compose.onNodeWithText("All activity").performScrollTo().performClick()
+        compose.onNode(hasText("All activity") and isSelectable()).assertIsSelected()
+        compose.onNodeWithText("All alerts").performScrollTo().performClick()
+        capture("03-alerts", "Alerts")
         compose.onNode(hasContentDescription("History") and hasClickAction()).performClick()
         compose.onNodeWithText("Waiting for temperature history").assertExists()
         compose.onNodeWithText("Week").performClick()
         compose.onNodeWithText("Today").performClick()
         capture("04-history", "History")
+        // The bell opens the one Alerts inbox; there is no separate notifications screen.
         compose.onNodeWithContentDescription("Notifications").performClick()
-        compose.onNodeWithText("No notifications yet").assertExists()
-        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNode(hasContentDescription("Alerts") and hasClickAction()).assertIsSelected()
+        compose.onNodeWithText("No new alerts").assertExists()
         compose.onNodeWithContentDescription("Home").assertHasClickAction().performClick()
         compose.onNodeWithText("Set up your rack’s Wi-Fi connection").assertExists()
-        compose.onNodeWithContentDescription("Notifications").performClick()
-        capture("05-notifications", "Notifications")
+        // The connection chip is always in the top bar and opens device settings.
+        compose.onNodeWithContentDescription("Connection: Offline. Opens device settings.").performClick()
+        compose.onNodeWithText("Rack connection").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithContentDescription("Settings").performClick()
         compose.onNodeWithText("ESP32 rack").assertExists()
@@ -103,12 +110,23 @@ class NavigationRenderTest {
         capture("11-monitoring", "Smart Monitoring")
         compose.onNodeWithText("Next").performClick()
         compose.onNodeWithText("Rain Protection").assertIsDisplayed()
+        // Back on the second page returns to the first page of the introduction.
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.onNodeWithText("Smart Monitoring").assertIsDisplayed()
+        compose.onNodeWithText("Next").performClick()
         capture("12-rain-protection", "Rain Protection")
         compose.onNodeWithText("Continue").performClick()
-        capture("13-connect-device", "Connect Device")
-        compose.onNodeWithText("Explore offline").performScrollTo().performClick()
+        compose.onNodeWithText("Step 1 of 4 · Bluetooth").assertExists()
+        compose.onNodeWithText("Allow Bluetooth").assertExists()
+        capture("13-setup-bluetooth", "Set up your rack")
+        compose.onNodeWithText("Connect by Wi-Fi address instead").performScrollTo().performClick()
+        compose.onNodeWithText("Rack connection").assertExists()
+        compose.onNodeWithText("Set up later").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Home").assertIsSelected()
         compose.onNodeWithText("Set up your rack’s Wi-Fi connection").assertExists()
+        // Onboarding is gone from the back stack: Back on Home leaves the app.
+        compose.runOnUiThread { compose.activity.onBackPressedDispatcher.onBackPressed() }
+        compose.runOnIdle { check(compose.activity.isFinishing) { "Back from Home returned into onboarding." } }
     }
 
     @Test fun tabsAndSettingsLoopRepeatedlyFromHome() {
@@ -139,7 +157,8 @@ class NavigationRenderTest {
             tab("History").performClick()
             assertTab("History")
             compose.onNodeWithContentDescription("Notifications").performClick()
-            compose.onNodeWithContentDescription("Back").performClick()
+            assertTab("Alerts")
+            tab("History").performClick()
             assertTab("History")
             tab("Home").performClick()
             assertTab("Home")
@@ -290,5 +309,14 @@ class NavigationRenderTest {
                 compose.onNodeWithText("Set up your rack’s Wi-Fi connection").assertExists()
             }
         }
+    }
+}
+
+/** Marks onboarding as done, as for anyone who set up the app before this screen existed. */
+object OnboardingDone : org.junit.rules.ExternalResource() {
+    override fun before() {
+        androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+            .getSharedPreferences("rack_settings", android.content.Context.MODE_PRIVATE)
+            .edit().putBoolean("onboardingCompleted", true).commit()
     }
 }

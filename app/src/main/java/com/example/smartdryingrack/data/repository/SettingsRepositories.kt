@@ -36,6 +36,17 @@ class SettingsRepository @Inject constructor(@ApplicationContext context: Contex
         deviceName = prefs.getString("deviceName", "My drying rack") ?: "My drying rack"
     ))
     val settings = _settings.asStateFlow()
+
+    private val devicePrefs = context.getSharedPreferences("rack_device", Context.MODE_PRIVATE)
+
+    /** Read when the app opens. Racks set up before onboarding existed are not sent through it again. */
+    fun isOnboardingCompleted(): Boolean = prefs.getBoolean("onboardingCompleted", false) ||
+        !devicePrefs.getString("address", null).isNullOrBlank() || !devicePrefs.getString("bleAddress", null).isNullOrBlank()
+
+    fun completeOnboarding() {
+        prefs.edit().putBoolean("onboardingCompleted", true).apply()
+    }
+
     @Synchronized
     fun update(transform: (AutomationSettings) -> AutomationSettings) {
         val next = transform(_settings.value)

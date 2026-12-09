@@ -22,6 +22,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
+import androidx.navigation.NavBackStackEntry
+import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import com.example.smartdryingrack.core.designsystem.LocalDarkTheme
@@ -53,13 +64,11 @@ import com.example.smartdryingrack.R
 import com.example.smartdryingrack.core.designsystem.AppColors
 import com.example.smartdryingrack.core.designsystem.SmartDryingRackTheme
 import com.example.smartdryingrack.feature.alerts.AlertsRoute
-import com.example.smartdryingrack.feature.alerts.NotificationsScreen
 import com.example.smartdryingrack.feature.control.ControlRoute
 import com.example.smartdryingrack.feature.lighting.HouseLightsRoute
 import com.example.smartdryingrack.feature.history.HistoryRoute
 import com.example.smartdryingrack.feature.home.HomeRoute
 import com.example.smartdryingrack.feature.onboarding.DeviceSetupScreen
-import com.example.smartdryingrack.feature.onboarding.GetStartedScreen
 import com.example.smartdryingrack.feature.onboarding.OnboardingScreen
 import com.example.smartdryingrack.feature.onboarding.WelcomeScreen
 import com.example.smartdryingrack.feature.settings.AboutScreen
@@ -69,21 +78,31 @@ import com.example.smartdryingrack.feature.settings.DeviceSettingsScreen
 import com.example.smartdryingrack.feature.settings.NotificationSettingsScreen
 import com.example.smartdryingrack.feature.settings.SettingsRoute
 
-enum class Destination(val route: String, @StringRes val label: Int, val icon: ImageVector) {
-    HOME("home", R.string.nav_home, Icons.Outlined.Home),
-    CONTROL("control", R.string.nav_control, Icons.Outlined.Tune),
-    ALERTS("alerts", R.string.nav_alerts, Icons.Outlined.WarningAmber),
-    HISTORY("history", R.string.nav_history, Icons.Outlined.BarChart)
+enum class Destination(val route: String, @StringRes val label: Int, @StringRes val title: Int, val icon: ImageVector) {
+    HOME("home", R.string.nav_home, R.string.title_home, Icons.Outlined.Home),
+    CONTROL("control", R.string.nav_control, R.string.title_control, Icons.Outlined.Tune),
+    ALERTS("alerts", R.string.nav_alerts, R.string.title_alerts, Icons.Outlined.WarningAmber),
+    HISTORY("history", R.string.nav_history, R.string.title_history, Icons.Outlined.BarChart)
 }
+
+/** Secondary screens that keep the app bars, with a back arrow. */
+private val SECONDARY_WITH_BARS = mapOf("settings" to R.string.title_settings, "house_lights" to R.string.title_house_lights)
+private val TAB_ROUTES = Destination.entries.map { it.route }
+const val ONBOARDING_START = "welcome"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SmartDryingRackRoot(viewModel: SettingsViewModel = hiltViewModel(), startDestination: String = Destination.HOME.route) {
+fun SmartDryingRackRoot(viewModel: SettingsViewModel = hiltViewModel(), startDestination: String? = null) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    // Chosen once: finishing onboarding later must not rebuild the graph under the user.
+    val start = remember { startDestination ?: if (viewModel.isOnboardingCompleted()) Destination.HOME.route else ONBOARDING_START }
     val notifications: NotificationsViewModel = hiltViewModel()
     val events by notifications.events.collectAsStateWithLifecycle()
-    val unread = events.count { !it.read }
+    val unreadAlerts = events.count { !it.read && it.type.isAlert }
+    val status: ConnectionStatusViewModel = hiltViewModel()
+    val badge by status.badge.collectAsStateWithLifecycle()
     val view = LocalView.current
+    val animate = rememberAnimationsEnabled()
     SideEffect {
         val activity = view.context as? android.app.Activity
         activity?.let {
@@ -98,85 +117,74 @@ fun SmartDryingRackRoot(viewModel: SettingsViewModel = hiltViewModel(), startDes
         val backStack by nav.currentBackStackEntryAsState()
         val current = backStack?.destination?.route
 
-        BackHandler(enabled = current in Destination.entries.filter { it != Destination.HOME }.map { it.route }) {
+        BackHandler(enabled = current in TAB_ROUTES && current != Destination.HOME.route) {
             nav.navigateToTab(Destination.HOME)
         }
 
-        val showBottomBar = current in Destination.entries.map { it.route } || current in listOf("settings", "house_lights")
-        val showTopBar = current in Destination.entries.map { it.route } || current in listOf("settings", "house_lights")
+        val finishOnboarding = {
+            viewModel.completeOnboarding()
+            // Clear the whole onboarding history, so Back from Home leaves the app.
+            nav.navigate(Destination.HOME.route) { popUpTo(nav.graph.id) { inclusive = true }; launchSingleTop = true }
+        }
+        val showBars = current in TAB_ROUTES || current in SECONDARY_WITH_BARS
+        val title = Destination.entries.firstOrNull { it.route == current }?.title ?: SECONDARY_WITH_BARS[current] ?: R.string.title_home
 
         Scaffold(
             containerColor = AppColors.Background,
             topBar = {
-                if (showTopBar) {
+                if (showBars) {
                     TopAppBar(
-                        title = { Text(when (current) { "history" -> "History"; "settings" -> "Settings"; "house_lights" -> "House Lights"; else -> "Smart Drying Rack" }, color = AppColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
+                        title = { Text(stringResource(title), color = AppColors.TextPrimary, fontWeight = FontWeight.Bold, fontSize = 18.sp) },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.Background),
                         navigationIcon = {
-                            if (current in listOf("settings", "house_lights")) IconButton(onClick = { nav.returnToPreviousScreen() }) {
-                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = "Back", tint = AppColors.TextPrimary)
+                            if (current in SECONDARY_WITH_BARS) IconButton(onClick = { nav.returnToPreviousScreen() }) {
+                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(R.string.back), tint = AppColors.TextPrimary)
                             }
                         },
                         actions = {
-                            IconButton(onClick = { nav.navigate("notifications") { launchSingleTop = true } }) {
-                                BadgedBox(badge = { if (unread > 0) Badge { Text(if (unread > 99) "99+" else unread.toString()) } }) {
-                                    Icon(Icons.Outlined.Notifications, contentDescription = "Notifications", tint = AppColors.Primary)
+                            ConnectionChip(badge) { nav.navigate("device_settings") { launchSingleTop = true } }
+                            IconButton(onClick = { nav.navigateToTab(Destination.ALERTS) }) {
+                                BadgedBox(badge = { if (unreadAlerts > 0) Badge { Text(if (unreadAlerts > 99) "99+" else unreadAlerts.toString()) } }) {
+                                    Icon(Icons.Outlined.Notifications, contentDescription = stringResource(R.string.notifications), tint = AppColors.Primary)
                                 }
                             }
                             IconButton(onClick = { nav.navigate("settings") { launchSingleTop = true } }) {
-                                Icon(Icons.Outlined.Settings, contentDescription = "Settings", tint = if (current == "settings") AppColors.Primary else AppColors.TextPrimary)
+                                Icon(Icons.Outlined.Settings, contentDescription = stringResource(R.string.settings),
+                                    tint = if (current == "settings") AppColors.Primary else AppColors.TextPrimary)
                             }
                         }
                     )
                 }
             },
             bottomBar = {
-                if (showBottomBar) {
-                    NeonNavigation(current) { destination ->
+                if (showBars) {
+                    NeonNavigation(current, unreadAlerts) { destination ->
                         nav.navigateToTab(destination)
                     }
                 }
             }
         ) { padding ->
-            NavHost(nav, startDestination = startDestination, modifier = Modifier.padding(padding),
-                enterTransition = { EnterTransition.None }, exitTransition = { ExitTransition.None },
-                popEnterTransition = { EnterTransition.None }, popExitTransition = { ExitTransition.None }) {
-                composable("welcome") {
+            NavHost(nav, startDestination = start, modifier = Modifier.padding(padding),
+                enterTransition = { if (animate) enterFor(this) else EnterTransition.None },
+                exitTransition = { if (animate) exitFor(this) else ExitTransition.None },
+                popEnterTransition = { if (animate) enterFor(this, pop = true) else EnterTransition.None },
+                popExitTransition = { if (animate) exitFor(this, pop = true) else ExitTransition.None }) {
+                composable(ONBOARDING_START) {
                     WelcomeScreen(
-                        onGetStarted = { nav.navigate("get_started") },
-                        onHaveDevice = { nav.navigate("device_setup") }
-                    )
-                }
-                composable("get_started") {
-                    GetStartedScreen(
                         onGetStarted = { nav.navigate("onboarding") },
                         onHaveDevice = { nav.navigate("device_setup") }
                     )
                 }
                 composable("onboarding") {
-                    OnboardingScreen(
-                        onFinish = {
-                            nav.navigate(Destination.HOME.route) { popUpTo("onboarding") { inclusive = true } }
-                        },
-                        onConnect = {
-                            nav.navigate("device_setup")
-                        }
-                    )
+                    OnboardingScreen(onFinish = finishOnboarding, onConnect = { nav.navigate("device_setup") })
                 }
                 composable("device_setup") {
-                    DeviceSetupScreen(
-                        onFinishSetup = {
-                            nav.navigate(Destination.HOME.route) { popUpTo(Destination.HOME.route) { inclusive = false }; launchSingleTop = true }
-                        }
-                    )
+                    DeviceSetupScreen(onFinishSetup = finishOnboarding, onBack = { nav.returnToPreviousScreen() })
                 }
                 composable(Destination.HOME.route) { HomeRoute(onConnect = { nav.navigate("device_settings") }, onControl = { nav.navigateToTab(Destination.CONTROL) }, onHouseLights = { nav.navigate("house_lights") { launchSingleTop = true } }) }
                 composable(Destination.CONTROL.route) { ControlRoute(onHouseLights = { nav.navigate("house_lights") { launchSingleTop = true } }, onConnectionSettings = { nav.navigate("device_settings") { launchSingleTop = true } }) }
                 composable(Destination.ALERTS.route) { AlertsRoute() }
                 composable("house_lights") { HouseLightsRoute(onConnectionSettings = { nav.navigate("device_settings") { launchSingleTop = true } }) }
-                composable("notifications") {
-                    NotificationsScreen(onBack = { nav.returnToPreviousScreen() })
-                }
                 composable(Destination.HISTORY.route) { HistoryRoute() }
                 composable("settings") {
                     SettingsRoute(
@@ -195,6 +203,47 @@ fun SmartDryingRackRoot(viewModel: SettingsViewModel = hiltViewModel(), startDes
             }
         }
     }
+}
+
+/** False when the user turned animations off in Android's developer or accessibility settings. */
+@Composable
+private fun rememberAnimationsEnabled(): Boolean {
+    val context = LocalContext.current
+    return remember {
+        android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f
+    }
+}
+
+private const val NAV_MS = 240
+private fun isTabSwitch(scope: AnimatedContentTransitionScope<NavBackStackEntry>) =
+    scope.initialState.destination.route in TAB_ROUTES && scope.targetState.destination.route in TAB_ROUTES
+
+/** Fade-through between tabs; a short horizontal shared-axis move for pushed screens. */
+private fun enterFor(scope: AnimatedContentTransitionScope<NavBackStackEntry>, pop: Boolean = false): EnterTransition =
+    if (isTabSwitch(scope)) fadeIn(tween(NAV_MS))
+    else fadeIn(tween(NAV_MS)) + slideInHorizontally(tween(NAV_MS)) { width -> (if (pop) -width else width) / 10 }
+
+private fun exitFor(scope: AnimatedContentTransitionScope<NavBackStackEntry>, pop: Boolean = false): ExitTransition =
+    if (isTabSwitch(scope)) fadeOut(tween(NAV_MS / 2))
+    else fadeOut(tween(NAV_MS / 2)) + slideOutHorizontally(tween(NAV_MS)) { width -> (if (pop) width else -width) / 10 }
+
+/** Always-visible link status; opens device settings. Shown with an icon and text, never colour alone. */
+@Composable
+private fun ConnectionChip(badge: ConnectionBadge, onClick: () -> Unit) {
+    val (label, icon, color) = when (badge) {
+        ConnectionBadge.WIFI -> Triple(R.string.connection_wifi, Icons.Outlined.Wifi, AppColors.Success)
+        ConnectionBadge.BLUETOOTH -> Triple(R.string.connection_bluetooth, Icons.Outlined.BluetoothConnected, AppColors.Success)
+        ConnectionBadge.REMOTE -> Triple(R.string.connection_remote, Icons.Outlined.Cloud, AppColors.Success)
+        ConnectionBadge.CONNECTING -> Triple(R.string.connection_connecting, Icons.Outlined.Sync, AppColors.Primary)
+        ConnectionBadge.OFFLINE -> Triple(R.string.connection_offline, Icons.Outlined.CloudOff, AppColors.Warning)
+    }
+    val text = stringResource(label)
+    val description = stringResource(R.string.connection_chip_description, text)
+    AssistChip(onClick = onClick, label = { Text(text, style = androidx.compose.material3.MaterialTheme.typography.labelMedium) },
+        leadingIcon = { Icon(icon, contentDescription = null, tint = color, modifier = Modifier.size(AssistChipDefaults.IconSize)) },
+        colors = AssistChipDefaults.assistChipColors(labelColor = AppColors.TextPrimary),
+        border = AssistChipDefaults.assistChipBorder(enabled = true, borderColor = color.copy(alpha = .5f)),
+        modifier = Modifier.padding(end = 4.dp).semantics(mergeDescendants = true) { contentDescription = description })
 }
 
 /** Keep Home as the root, and preserve each other tab's own state without restoring it as Home. */
@@ -216,7 +265,7 @@ private fun NavHostController.returnToPreviousScreen() {
 }
 
 @Composable
-private fun NeonNavigation(current: String?, onNavigate: (Destination) -> Unit) {
+private fun NeonNavigation(current: String?, unreadAlerts: Int, onNavigate: (Destination) -> Unit) {
     val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
     val cyan = AppColors.Primary
     Row(Modifier.fillMaxWidth().shadow(14.dp, shape, clip = false,
@@ -236,9 +285,11 @@ private fun NeonNavigation(current: String?, onNavigate: (Destination) -> Unit) 
                     contentDescription = destinationLabel
                 }
                 .padding(vertical = 5.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(destination.icon, contentDescription = null, tint = tint, modifier = Modifier.size(25.dp)
-                    .shadow(if (selected && LocalDarkTheme.current) 6.dp else 0.dp, RoundedCornerShape(12.dp),
-                        ambientColor = cyan.copy(alpha = .4f), spotColor = cyan.copy(alpha = .4f)))
+                BadgedBox(badge = { if (destination == Destination.ALERTS && unreadAlerts > 0) Badge() }) {
+                    Icon(destination.icon, contentDescription = null, tint = tint, modifier = Modifier.size(25.dp)
+                        .shadow(if (selected && LocalDarkTheme.current) 6.dp else 0.dp, RoundedCornerShape(12.dp),
+                            ambientColor = cyan.copy(alpha = .4f), spotColor = cyan.copy(alpha = .4f)))
+                }
                 Spacer(Modifier.height(4.dp))
                 Text(stringResource(destination.label), style = androidx.compose.material3.MaterialTheme.typography.labelSmall,
                     color = tint, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)

@@ -35,7 +35,7 @@ fun DeviceRoute(viewModel: DeviceViewModel = hiltViewModel()) {
 }
 
 @Composable
-fun DeviceConnectionPanel(viewModel: DeviceViewModel = hiltViewModel()) {
+fun DeviceConnectionPanel(viewModel: DeviceViewModel = hiltViewModel(), includeBluetooth: Boolean = true) {
     val connection by viewModel.connection.collectAsStateWithLifecycle()
     val savedAddress by viewModel.address.collectAsStateWithLifecycle()
     val sensors by viewModel.sensorData.collectAsStateWithLifecycle()
@@ -49,7 +49,7 @@ fun DeviceConnectionPanel(viewModel: DeviceViewModel = hiltViewModel()) {
         onConnect = viewModel::connect, onDisconnect = viewModel::disconnect,
         onWifiSettings = { context.startActivity(Intent(Settings.ACTION_WIFI_SETTINGS)) },
         search = search, onFindRacks = viewModel::findRacks, onConnectFound = viewModel::connectTo)
-    BluetoothPanel()
+    if (includeBluetooth) BluetoothPanel()
 }
 
 @Composable

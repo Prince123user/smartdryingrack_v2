@@ -30,6 +30,9 @@ class SettingsViewModel @Inject constructor(
     private val _locationSearch = MutableStateFlow(LocationSearch())
     val locationSearch = _locationSearch.asStateFlow()
 
+    fun isOnboardingCompleted() = settingsRepository.isOnboardingCompleted()
+    fun completeOnboarding() = settingsRepository.completeOnboarding()
+
     fun update(transform: (AutomationSettings) -> AutomationSettings) {
         settingsRepository.update(transform)
     }
