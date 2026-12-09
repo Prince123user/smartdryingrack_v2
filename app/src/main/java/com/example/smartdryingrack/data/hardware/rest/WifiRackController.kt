@@ -26,7 +26,7 @@ class WifiRackController internal constructor(
     private val scope: CoroutineScope
 ) : RackController, DeviceRackSettings {
     @Inject constructor(preferences: DevicePreferences, transport: WifiTransport) : this(
-        preferences, RackApi(transport::openConnection), CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        preferences, RackApi(transport::onUnauthorized, transport::openConnection), CoroutineScope(SupervisorJob() + Dispatchers.IO)
     ) {
         scope.launch { transport.changes.collect { resumeRequestedConnection(force = true) } }
     }

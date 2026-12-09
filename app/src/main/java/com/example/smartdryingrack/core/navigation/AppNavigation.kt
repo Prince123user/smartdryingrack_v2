@@ -178,7 +178,15 @@ fun SmartDryingRackRoot(viewModel: SettingsViewModel = hiltViewModel(), startDes
                 }
             }
         ) { padding ->
-            NavHost(nav, startDestination = start, modifier = Modifier.padding(padding),
+            val tokenRejected by status.tokenRejected.collectAsStateWithLifecycle()
+            androidx.compose.foundation.layout.Column(Modifier.padding(padding)) {
+            if (showBars && tokenRejected) {
+                AccessTokenBanner(
+                    onPair = { nav.navigate("device_settings") { launchSingleTop = true } },
+                    onSaveToken = status::saveToken
+                )
+            }
+            NavHost(nav, startDestination = start, modifier = Modifier.weight(1f),
                 enterTransition = { if (animate) enterFor(this) else EnterTransition.None },
                 exitTransition = { if (animate) exitFor(this) else ExitTransition.None },
                 popEnterTransition = { if (animate) enterFor(this, pop = true) else EnterTransition.None },
@@ -214,6 +222,7 @@ fun SmartDryingRackRoot(viewModel: SettingsViewModel = hiltViewModel(), startDes
                 composable("notification_settings") { NotificationSettingsScreen(onBack = { nav.popBackStack() }) }
                 composable("appearance_settings") { AppearanceSettingsScreen(onBack = { nav.popBackStack() }) }
                 composable("about") { AboutScreen(onBack = { nav.popBackStack() }) }
+            }
             }
         }
     }

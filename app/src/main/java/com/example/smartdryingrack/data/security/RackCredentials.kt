@@ -72,7 +72,14 @@ class RackCredentials @Inject constructor(@ApplicationContext context: Context) 
         val normalized = token?.let { requireNotNull(normalizeApiToken(it)) { "The access token is 32 characters, 0-9 and a-f." } }
         prefs.edit().putString(KEY_TOKEN, normalized).apply()
         _apiToken.value = normalized
+        _tokenRejected.value = false
     }
+
+    private val _tokenRejected = MutableStateFlow(false)
+    /** True after the rack refused a change with 401, until a new token is saved. */
+    val tokenRejected = _tokenRejected.asStateFlow()
+
+    fun reportTokenRejected() { _tokenRejected.value = true }
 
     @Synchronized
     fun saveMqtt(config: MqttRemoteConfig) {

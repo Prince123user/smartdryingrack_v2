@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.smartdryingrack.data.hardware.HybridRackController
 import com.example.smartdryingrack.data.hardware.RackLink
 import com.example.smartdryingrack.domain.model.ConnectionState
+import com.example.smartdryingrack.data.security.RackCredentials
+import com.example.smartdryingrack.data.security.normalizeApiToken
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -24,7 +26,20 @@ fun connectionBadge(link: RackLink, connection: ConnectionState): ConnectionBadg
 }
 
 @HiltViewModel
-class ConnectionStatusViewModel @Inject constructor(hybrid: HybridRackController) : ViewModel() {
+class ConnectionStatusViewModel @Inject constructor(
+    hybrid: HybridRackController,
+    private val credentials: RackCredentials
+) : ViewModel() {
+    /** The rack refused a change because this phone has no valid access token. */
+    val tokenRejected: StateFlow<Boolean> = credentials.tokenRejected
+
+    /** Saves a token typed from the Serial Monitor; returns false if it isn't 32 hex characters. */
+    fun saveToken(text: String): Boolean {
+        val token = normalizeApiToken(text) ?: return false
+        credentials.saveApiToken(token)
+        return true
+    }
+
     val badge: StateFlow<ConnectionBadge> = combine(hybrid.activeLink, hybrid.observeConnection(), ::connectionBadge)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ConnectionBadge.OFFLINE)
 }

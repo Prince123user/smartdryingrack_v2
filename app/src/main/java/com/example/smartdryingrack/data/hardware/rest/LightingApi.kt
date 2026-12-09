@@ -113,8 +113,11 @@ private fun parseLightingPayload(json: JSONObject): LightingSnapshot {
 }
 
 /** Schema 2: ordinary dimmable house LEDs; RGB is reserved for the read-only indicator. */
-class LightingApi(factory: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }) : LightingGateway {
-    private val http = RackApi(factory)
+class LightingApi(
+    onUnauthorized: () -> Unit = {},
+    factory: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }
+) : LightingGateway {
+    private val http = RackApi(onUnauthorized, factory)
     override suspend fun fetch(address: String): LightingSnapshot = withContext(Dispatchers.IO) {
         parseLightingSnapshot(http.request(address, "/api/lights"))
     }

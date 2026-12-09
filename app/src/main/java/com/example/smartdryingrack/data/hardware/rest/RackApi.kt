@@ -81,7 +81,10 @@ class RackUnauthorizedException : RackHttpException(401) {
 }
 
 /** Never retries a motor command; firmware must deduplicate its requestId. */
-class RackApi(private val connectionFactory: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }) {
+class RackApi(
+    private val onUnauthorized: () -> Unit = {},
+    private val connectionFactory: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection }
+) {
     fun status(baseUrl: String): RackSnapshot =
         parseRackSnapshot(request(baseUrl, "/api/status"), System.currentTimeMillis())
 
@@ -158,7 +161,7 @@ class RackApi(private val connectionFactory: (URL) -> HttpURLConnection = { it.o
                 connection.setFixedLengthStreamingMode(bytes.size)
                 connection.outputStream.use { it.write(bytes) }
             }
-            if (connection.responseCode == 401) throw RackUnauthorizedException()
+            if (connection.responseCode == 401) { onUnauthorized(); throw RackUnauthorizedException() }
             if (connection.responseCode !in 200..299) {
                 val error = try {
                     connection.errorStream?.bufferedReader()?.use { reader ->

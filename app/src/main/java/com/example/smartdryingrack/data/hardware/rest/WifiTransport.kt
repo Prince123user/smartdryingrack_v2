@@ -31,6 +31,9 @@ class WifiTransport @Inject constructor(
         credentials.apiToken.value?.let { connection.setRequestProperty("Authorization", "Bearer $it") }
     }
 
+    /** The rack answered 401: the saved token is missing or no longer matches this rack. */
+    fun onUnauthorized() = credentials.reportTokenRejected()
+
     private fun openOnWifi(url: URL): HttpURLConnection {
         if (url.protocol == "https") return url.openConnection() as HttpURLConnection
         val networks = connectivity.allNetworks.filter { network ->

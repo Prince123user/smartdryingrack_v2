@@ -26,7 +26,7 @@ class FirmwareContractTest {
         val server = MockWebServer()
         server.start(InetAddress.getByName("127.0.0.1"), 0)
         val factory = { url: URL -> URL("http://127.0.0.1:${server.port}${url.path}").openConnection() as HttpURLConnection }
-        val rack = RackApi(factory); val lights = LightingApi(factory)
+        val rack = RackApi(connectionFactory = factory); val lights = LightingApi(factory = factory)
         val address = "http://192.168.1.50:${server.port}"
         fun reply(name: String) { server.enqueue(MockResponse().setBody(payloads.getJSONObject(name).toString())) }
         try {

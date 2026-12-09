@@ -54,7 +54,7 @@ class VoiceViewModel @Inject constructor(
     private val weather: OpenMeteoWeatherRepository,
     private val settings: SettingsRepository
 ) : ViewModel() {
-    private val lights = LightingRepository(RackLightingGateway(LightingApi(transport::openConnection), bluetooth), viewModelScope)
+    private val lights = LightingRepository(RackLightingGateway(LightingApi(transport::onUnauthorized, transport::openConnection), bluetooth), viewModelScope)
     private val _state = MutableStateFlow(VoiceUiState())
     val state = _state.asStateFlow()
     private var running: Job? = null

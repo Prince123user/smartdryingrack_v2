@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="token_banner_title">This phone needs the rack\'s access token</string>
+    <string name="token_banner_body">The rack refused a change. Readings still work, but moving the rack, changing the mode and the lights need the token.</string>
+    <string name="token_banner_pair">Pair over Bluetooth</string>
+    <string name="token_banner_enter">Enter token</string>
+    <string name="token_dialog_title">Enter access token</string>
+    <string name="token_dialog_body">Open the Arduino Serial Monitor at 115200 baud, press EN on the ESP32, and copy the 32 characters after \"Wi-Fi API token:\".</string>
+    <string name="token_dialog_invalid">The token is 32 characters, 0–9 and a–f.</string>
+</resources>

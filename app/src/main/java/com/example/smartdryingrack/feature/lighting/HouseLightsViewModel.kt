@@ -24,7 +24,7 @@ class HouseLightsViewModel @Inject constructor(
     bluetooth: BleRackController,
     private val hybrid: HybridRackController
 ) : ViewModel(), LightingActions {
-    private val repository = LightingRepository(RackLightingGateway(LightingApi(transport::openConnection), bluetooth), viewModelScope)
+    private val repository = LightingRepository(RackLightingGateway(LightingApi(transport::onUnauthorized, transport::openConnection), bluetooth), viewModelScope)
     private var active = false
     val state = repository.state
     private fun target() = lightingAddress(hybrid.activeLink.value, rack.requestedSession.value?.address)
