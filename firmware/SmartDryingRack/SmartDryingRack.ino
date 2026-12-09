@@ -128,6 +128,12 @@
 #elif ESP_ARDUINO_VERSION < ESP_ARDUINO_VERSION_VAL(3, 3, 0)
 #error "This firmware needs the esp32 board package 3.3.x (older versions lack the Bluetooth passkey API). In Arduino IDE: Tools > Board > Boards Manager > esp32 by Espressif > install 3.3.13."
 #endif
+// The sketch is about 1.8-2.0 MB. The default partition scheme leaves only 1.2 MB
+// ("text section exceeds available space in board"); stop early with the fix instead.
+#if defined(ARDUINO_PARTITION_default) || defined(ARDUINO_PARTITION_defaultffat) || defined(ARDUINO_PARTITION_minimal) || \
+    defined(ARDUINO_PARTITION_min_spiffs) || defined(ARDUINO_PARTITION_noota_3g) || defined(ARDUINO_PARTITION_noota_3gffat)
+#error "Partition scheme too small for this firmware. In Arduino IDE: Tools > Partition Scheme > No FS 4MB (2MB APP x2)."
+#endif
 #endif
 
 #include <WiFi.h>
