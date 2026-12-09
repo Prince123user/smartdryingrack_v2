@@ -51,7 +51,6 @@
     <string name="setup_bluetooth_unsupported">This phone has no Bluetooth LE, so it cannot pair with the rack. If the rack is already on your Wi-Fi, connect to it by address instead.</string>
     <string name="setup_pair_heading">Find and pair the rack</string>
     <string name="setup_pair_body">Power the rack and stay within a few metres of it. When Android asks for a passkey, enter the 6-digit number from the Serial Monitor.</string>
-    <string name="setup_pair_done">Paired and connected to %1$s.</string>
     <string name="setup_wifi_heading">Connect the rack to Wi-Fi</string>
     <string name="setup_wifi_body">Optional. On Wi-Fi the rack can be used from anywhere in your home, check the weather forecast itself, and receive updates. Without Wi-Fi it still works over Bluetooth nearby.</string>
     <string name="setup_wifi_skip">Skip, use Bluetooth only</string>
@@ -72,7 +71,6 @@
     <string name="back">Back</string>
     <string name="next">Next</string>
     <string name="continue_label">Continue</string>
-    <string name="retry">Try again</string>
 
     <!-- Welcome and introduction -->
     <string name="welcome_title">SMART\nDRYING RACK</string>
@@ -106,7 +104,6 @@
     <string name="alerts_clear_title">Clear local history?</string>
     <string name="alerts_clear_body">This removes saved events from both Alerts and History on this phone.</string>
     <string name="alerts_clear_confirm">Clear</string>
-    <string name="alerts_open">Alerts, %1$d unread</string>
 
     <!-- Top bar and connection chip -->
     <string name="title_home">Smart Drying Rack</string>

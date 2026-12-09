@@ -1,5 +1,7 @@
 package com.example.smartdryingrack.core.designsystem
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -69,10 +71,10 @@ fun DeviceConnectionCard(connection: ConnectionState, onClick: () -> Unit) {
             Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(stringResource(connection.labelRes()), fontWeight = FontWeight.SemiBold, color = AppColors.TextPrimary)
                 Text(when (connection) {
-                    ConnectionState.ONLINE -> "Receiving readings · connection details"
-                    ConnectionState.CONNECTING -> "Checking device telemetry…"
-                    ConnectionState.ERROR -> "Connection needs attention · tap for help"
-                    ConnectionState.OFFLINE -> "Set up your rack’s Wi-Fi connection"
+                    ConnectionState.ONLINE -> stringResource(R.string.futuristic_receiving_readings_connection_details)
+                    ConnectionState.CONNECTING -> stringResource(R.string.futuristic_checking_device_telemetry)
+                    ConnectionState.ERROR -> stringResource(R.string.futuristic_connection_needs_attention_tap_for)
+                    ConnectionState.OFFLINE -> stringResource(R.string.futuristic_set_up_your_rack_s)
                 }, style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
             }
             Icon(Icons.Outlined.ChevronRight, contentDescription = null, tint = accent)
@@ -191,15 +193,18 @@ fun MovementAction(label: String, icon: ImageVector, enabled: Boolean, onClick: 
 fun NeonToggleRow(title: String, description: String, icon: ImageVector, checked: Boolean,
                   onChange: ((Boolean) -> Unit)? = null, enabled: Boolean = true) {
     GlassCard(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        // The whole row is the switch: a large touch target, announced once with its title.
+        val toggle = if (onChange != null) Modifier.toggleable(value = checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)
+            else Modifier
+        Row(Modifier.fillMaxWidth().heightIn(min = Dimens.MinTouch).then(toggle).semantics(mergeDescendants = true) { contentDescription = title },
+            verticalAlignment = Alignment.CenterVertically) {
             NeonIcon(icon)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f).padding(end = 8.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(title, fontWeight = FontWeight.SemiBold, color = AppColors.TextPrimary)
                 Text(description, style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
             }
-            Switch(checked = checked, onCheckedChange = onChange, enabled = enabled,
-                modifier = Modifier.semantics { contentDescription = title },
+            Switch(checked = checked, onCheckedChange = null, enabled = enabled,
                 colors = SwitchDefaults.colors(checkedTrackColor = AppColors.Primary,
                     checkedThumbColor = Color.White, uncheckedTrackColor = AppColors.Card,
                     uncheckedBorderColor = AppColors.Border,

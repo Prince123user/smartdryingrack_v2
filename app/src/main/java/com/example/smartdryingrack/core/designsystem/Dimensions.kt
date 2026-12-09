@@ -3,6 +3,8 @@ package com.example.smartdryingrack.core.designsystem
 import androidx.compose.ui.unit.dp
 
 object Dimens {
+    /** Widest a screen's content column grows on tablets. */
+    val MaxContentWidth = 640.dp
     val ScreenPadding = 16.dp
     val CardSpacing = 14.dp
     val CardPadding = 14.dp

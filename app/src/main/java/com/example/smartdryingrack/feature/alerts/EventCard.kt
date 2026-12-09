@@ -1,5 +1,6 @@
 package com.example.smartdryingrack.feature.alerts
 
+import com.example.smartdryingrack.R
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
@@ -37,7 +38,7 @@ fun EventCard(event: RackEvent, onMarkRead: (Long) -> Unit, showBadge: Boolean =
             }
             if (showBadge) {
                 Spacer(Modifier.width(8.dp))
-                StatusBadge(if (event.read) "Read" else "New", color)
+                StatusBadge(if (event.read) stringResource(R.string.alerts_read) else stringResource(R.string.alerts_unread), color)
             }
         }
     }

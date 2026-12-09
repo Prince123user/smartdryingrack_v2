@@ -1,5 +1,7 @@
 package com.example.smartdryingrack.feature.settings
 
+import com.example.smartdryingrack.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.foundation.layout.*
@@ -16,10 +18,10 @@ fun DeviceSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hilt
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var name by rememberSaveable(settings.deviceName) { mutableStateOf(settings.deviceName) }
     ScreenColumn {
-        SettingsHeading("Device Settings", onBack)
-        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Device name") },
+        SettingsHeading(stringResource(R.string.device_settings_device_settings), onBack)
+        OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text(stringResource(R.string.device_settings_device_name)) },
             singleLine = true, modifier = Modifier.fillMaxWidth(), trailingIcon = {
-                TextButton(onClick = { viewModel.update { it.copy(deviceName = name.trim()) } }, enabled = name.isNotBlank()) { Text("Save") }
+                TextButton(onClick = { viewModel.update { it.copy(deviceName = name.trim()) } }, enabled = name.isNotBlank()) { Text(stringResource(R.string.device_settings_save)) }
             })
         DeviceConnectionPanel()
         AccessTokenPanel()

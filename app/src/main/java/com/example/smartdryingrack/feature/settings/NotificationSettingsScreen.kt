@@ -1,5 +1,7 @@
 package com.example.smartdryingrack.feature.settings
 
+import com.example.smartdryingrack.R
+import androidx.compose.ui.res.stringResource
 import android.Manifest
 import android.content.Intent
 import android.os.Build
@@ -31,9 +33,9 @@ fun NotificationSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel 
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permitted = it }
     val alertsOn = settings.pushNotifications
     ScreenColumn {
-        SettingsHeading("Notification Settings", onBack)
+        SettingsHeading(stringResource(R.string.notification_settings_notification_settings), onBack)
         RackHero(RackState.EXTENDED, showPosition = false, modifier = Modifier.heightIn(min = 170.dp, max = 225.dp))
-        NeonToggleRow("Phone notifications", "Alerts also appear in your local alert history", Icons.Outlined.Notifications,
+        NeonToggleRow(stringResource(R.string.notification_settings_phone_notifications), stringResource(R.string.notification_settings_alerts_also_appear_in_your), Icons.Outlined.Notifications,
             checked = alertsOn, onChange = { enabled ->
                 viewModel.update { it.copy(pushNotifications = enabled) }
                 if (enabled && !permitted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -42,29 +44,29 @@ fun NotificationSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel 
             })
         if (alertsOn && !permitted) {
             GlassCard(Modifier.fillMaxWidth(), AppColors.Warning) {
-                Text("Notifications are blocked for this app.", style = MaterialTheme.typography.titleSmall, color = AppColors.Warning)
-                Text("Alerts are still recorded in the app. Allow notifications in Android settings to receive them.",
+                Text(stringResource(R.string.notification_settings_notifications_are_blocked_for_this), style = MaterialTheme.typography.titleSmall, color = AppColors.Warning)
+                Text(stringResource(R.string.notification_settings_alerts_are_still_recorded_in),
                     style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
                 TextButton(onClick = {
                     context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                         .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                }, modifier = Modifier.heightIn(min = 48.dp)) { Text("Open notification settings") }
+                }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.notification_settings_open_notification_settings)) }
             }
         }
-        NeonToggleRow("Rain alerts", "Rain detected and rain or forecast retractions", Icons.Outlined.Umbrella,
+        NeonToggleRow(stringResource(R.string.notification_settings_rain_alerts), stringResource(R.string.notification_settings_rain_detected_and_rain_or), Icons.Outlined.Umbrella,
             checked = settings.rainAlerts, enabled = alertsOn, onChange = { enabled -> viewModel.update { it.copy(rainAlerts = enabled) } })
-        NeonToggleRow("Clothes-dry alerts", "Notify when the measured dryness target is reached", Icons.Outlined.DryCleaning,
+        NeonToggleRow(stringResource(R.string.stat_dry_alerts), stringResource(R.string.notification_settings_notify_when_the_measured_dryness), Icons.Outlined.DryCleaning,
             checked = settings.clothesDryAlert, onChange = { enabled -> viewModel.update { it.copy(clothesDryAlert = enabled) } })
-        NeonToggleRow("Device & connection alerts", "Connection lost for over a minute, device errors and emergency stops", Icons.Outlined.Wifi,
+        NeonToggleRow(stringResource(R.string.notification_settings_device_connection_alerts), stringResource(R.string.notification_settings_connection_lost_for_over_a), Icons.Outlined.Wifi,
             checked = settings.connectionAlerts, enabled = alertsOn, onChange = { enabled -> viewModel.update { it.copy(connectionAlerts = enabled) } })
-        NeonToggleRow("Schedule alerts", "Scheduled extensions and retractions", Icons.Outlined.Schedule,
+        NeonToggleRow(stringResource(R.string.notification_settings_schedule_alerts), stringResource(R.string.notification_settings_scheduled_extensions_and_retractions), Icons.Outlined.Schedule,
             checked = settings.scheduleAlerts, enabled = alertsOn, onChange = { enabled -> viewModel.update { it.copy(scheduleAlerts = enabled) } })
-        NeonToggleRow("Forecast alerts", "Scheduled extension skipped because rain is likely", Icons.Outlined.Cloud,
+        NeonToggleRow(stringResource(R.string.notification_settings_forecast_alerts), stringResource(R.string.notification_settings_scheduled_extension_skipped_because_rain), Icons.Outlined.Cloud,
             checked = settings.forecastAlerts, enabled = alertsOn, onChange = { enabled -> viewModel.update { it.copy(forecastAlerts = enabled) } })
-        NeonToggleRow("Background monitoring", "Keeps watching the rack when the app is closed. Shows a silent ongoing notification.",
+        NeonToggleRow(stringResource(R.string.notification_settings_background_monitoring), stringResource(R.string.notification_settings_keeps_watching_the_rack_when),
             Icons.Outlined.Sensors, checked = settings.backgroundMonitoring,
             onChange = { enabled -> viewModel.update { it.copy(backgroundMonitoring = enabled) } })
-        Text("Without background monitoring, alerts and phone automation stop when Android closes the app. Rain protection in the ESP32 firmware works either way.",
+        Text(stringResource(R.string.notification_settings_without_background_monitoring_alerts_and),
             style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
     }
 }

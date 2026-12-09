@@ -1,5 +1,7 @@
 package com.example.smartdryingrack.feature.settings
 
+import com.example.smartdryingrack.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material.icons.outlined.*
@@ -26,38 +28,38 @@ fun AutomationSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = 
     var sensitivity by remember(settings.rainSensitivity) { mutableStateOf(settings.rainSensitivity) }
     var threshold by remember(settings.dryThresholdPercent) { mutableStateOf(settings.dryThresholdPercent.toFloat()) }
     ScreenColumn {
-        SettingsHeading("Automation", onBack)
+        SettingsHeading(stringResource(R.string.automation_settings_automation), onBack)
         ModeSelector(controlState.mode, controls::setMode, Modifier.fillMaxWidth())
         ReferenceRack(Modifier.fillMaxWidth().height(250.dp), rain = true)
-        NeonToggleRow("Rain Protection", "Automatically retracts the rack when rain is confirmed",
+        NeonToggleRow(stringResource(R.string.intro_rain_title), stringResource(R.string.automation_settings_automatically_retracts_the_rack_when),
             androidx.compose.material.icons.Icons.Outlined.Umbrella, checked = true, enabled = false)
         GlassCard(Modifier.fillMaxWidth()) {
-            Text("Rain sensor calibration", style = MaterialTheme.typography.titleMedium)
-            Text(controlState.rainRaw?.let { "Current raw reading: $it" } ?: "Raw reading requires updated ESP32 firmware.",
+            Text(stringResource(R.string.automation_settings_rain_sensor_calibration), style = MaterialTheme.typography.titleMedium)
+            Text(controlState.rainRaw?.let { stringResource(R.string.automation_raw_reading, it) } ?: stringResource(R.string.automation_settings_raw_reading_requires_updated_esp32),
                 style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
-            Text("Record dry and wet readings, then set the sensor threshold and polarity in the firmware. Rain protection stays enabled.",
+            Text(stringResource(R.string.automation_settings_record_dry_and_wet_readings),
                 style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
         }
         WeatherForecastCard(viewModel)
         TextButton(onClick = { advanced = !advanced }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (advanced) "Hide advanced settings" else "Advanced settings")
+            Text(if (advanced) stringResource(R.string.automation_settings_hide_advanced_settings) else stringResource(R.string.automation_settings_advanced_settings))
         }
         if (advanced) {
             GlassCard(Modifier.fillMaxWidth()) {
-                Text("Forecast rain sensitivity", style = MaterialTheme.typography.titleMedium)
-                Text("Applies only to a configured forecast provider; it does not change the physical rain sensor.",
+                Text(stringResource(R.string.automation_settings_forecast_rain_sensitivity), style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.automation_settings_applies_only_to_a_configured),
                     style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
                 Slider(value = sensitivity, onValueChange = { sensitivity = it },
                     onValueChangeFinished = { viewModel.update { it.copy(rainSensitivity = sensitivity) } })
             }
             GlassCard(Modifier.fillMaxWidth()) {
-                Text("Clothes dryness target · ${threshold.roundToInt()}%", style = MaterialTheme.typography.titleMedium)
+                Text(stringResource(R.string.automation_dry_target, threshold.roundToInt()), style = MaterialTheme.typography.titleMedium)
                 Slider(value = threshold, onValueChange = { threshold = it }, valueRange = 50f..100f,
                     onValueChangeFinished = { viewModel.update { it.copy(dryThresholdPercent = threshold.roundToInt()) } })
-                Text("Requires a calibrated dryness sensor. The app never estimates readiness from invented readings.", color = AppColors.TextSecondary)
+                Text(stringResource(R.string.automation_settings_requires_a_calibrated_dryness_sensor), color = AppColors.TextSecondary)
             }
             Spacer(Modifier.height(4.dp))
-            Text("Choose Auto or Manual and configure schedules in Controls. Phone automation runs while the app or background monitoring is active. Rain safety, limit switches, motor timeout and emergency stop must also be enforced by firmware.",
+            Text(stringResource(R.string.automation_settings_choose_auto_or_manual_and),
                 style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
         }
     }
@@ -72,23 +74,23 @@ private fun WeatherForecastCard(viewModel: SettingsViewModel) {
     val focus = LocalFocusManager.current
     var query by rememberSaveable { mutableStateOf("") }
     val location = settings.weatherLocation
-    NeonToggleRow("Rain forecast", location?.let { "Open-Meteo forecast for ${it.name}" } ?: "Choose a place to use forecasts",
+    NeonToggleRow(stringResource(R.string.automation_settings_rain_forecast), location?.let { stringResource(R.string.automation_forecast_for, it.name) } ?: stringResource(R.string.automation_settings_choose_a_place_to_use),
         androidx.compose.material.icons.Icons.Outlined.Cloud, checked = settings.useWeather && location != null,
         enabled = location != null, onChange = { enabled -> viewModel.update { it.copy(useWeather = enabled) } })
     GlassCard(Modifier.fillMaxWidth()) {
-        Text("Forecast location", style = MaterialTheme.typography.titleMedium)
-        Text("In Auto mode, a likely-rain forecast retracts the rack early and skips scheduled extensions. Uses the Internet, not the rack's Wi-Fi.",
+        Text(stringResource(R.string.automation_settings_forecast_location), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.automation_settings_in_auto_mode_a_likely),
             style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
         Spacer(Modifier.height(8.dp))
         val submit = { focus.clearFocus(); viewModel.searchLocation(query) }
-        OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text("City or town") },
+        OutlinedTextField(value = query, onValueChange = { query = it }, label = { Text(stringResource(R.string.automation_settings_city_or_town)) },
             singleLine = true, modifier = Modifier.fillMaxWidth(),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { submit() }),
             trailingIcon = {
                 if (search.searching) CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 else IconButton(onClick = submit, enabled = query.isNotBlank()) {
-                    Icon(androidx.compose.material.icons.Icons.Outlined.Search, contentDescription = "Search place")
+                    Icon(androidx.compose.material.icons.Icons.Outlined.Search, contentDescription = stringResource(R.string.automation_settings_search_place))
                 }
             })
         search.message?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = AppColors.Warning) }
@@ -101,8 +103,8 @@ private fun WeatherForecastCard(viewModel: SettingsViewModel) {
             Spacer(Modifier.height(8.dp))
             val current = forecast
             Text(when {
-                current != null -> "${current.condition} · ${current.temperature.roundToInt()}°C · rain chance ${current.rainProbability}% in the next 3 hours"
-                else -> problem ?: "Loading forecast…"
+                current != null -> stringResource(R.string.automation_current_forecast, current.condition, current.temperature.roundToInt(), current.rainProbability)
+                else -> problem ?: stringResource(R.string.automation_settings_loading_forecast)
             }, style = MaterialTheme.typography.bodyMedium,
                 color = if (current == null && problem != null) AppColors.Warning else AppColors.TextPrimary)
         }

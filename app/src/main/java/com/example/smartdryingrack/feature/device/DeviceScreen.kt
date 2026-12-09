@@ -1,5 +1,7 @@
 package com.example.smartdryingrack.feature.device
 
+import com.example.smartdryingrack.R
+import androidx.compose.ui.res.stringResource
 import android.content.Intent
 import android.provider.Settings
 import android.text.format.DateUtils
@@ -74,24 +76,24 @@ fun DeviceConnectionContent(connection: ConnectionState, savedAddress: String, l
         ConnectionState.ERROR -> AppColors.Warning
         else -> AppColors.Primary
     }
-    Text("Rack connection", style = MaterialTheme.typography.headlineMedium,
+    Text(stringResource(R.string.device_rack_connection), style = MaterialTheme.typography.headlineMedium,
         fontWeight = FontWeight.Bold, color = AppColors.TextPrimary)
-    Text("Stay connected to your rack over local Wi-Fi.", color = AppColors.TextSecondary)
+    Text(stringResource(R.string.device_stay_connected_to_your_rack), color = AppColors.TextSecondary)
     GlassCard(Modifier.fillMaxWidth(), accent) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             NeonIcon(if (online) Icons.Outlined.Wifi else Icons.Outlined.Router, accent)
             Column(Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }) {
                 Text(when (connection) {
-                    ConnectionState.ONLINE -> "Rack connected"
-                    ConnectionState.CONNECTING -> "Connecting to your rack"
-                    ConnectionState.ERROR -> "Connection needs attention"
-                    ConnectionState.OFFLINE -> "Ready to connect"
+                    ConnectionState.ONLINE -> stringResource(R.string.device_rack_connected)
+                    ConnectionState.CONNECTING -> stringResource(R.string.device_connecting_to_your_rack)
+                    ConnectionState.ERROR -> stringResource(R.string.device_connection_needs_attention)
+                    ConnectionState.OFFLINE -> stringResource(R.string.device_ready_to_connect)
                 }, style = MaterialTheme.typography.titleMedium, color = AppColors.TextPrimary, fontWeight = FontWeight.Bold)
                 Text(when (connection) {
-                    ConnectionState.ONLINE -> "Receiving device readings"
-                    ConnectionState.CONNECTING -> "Waiting for the ESP32 to respond"
-                    ConnectionState.ERROR -> if (failedAttempts > 0) "Retrying automatically · attempt $failedAttempts failed" else "Checking connection automatically"
-                    ConnectionState.OFFLINE -> "Automatic reconnect is paused"
+                    ConnectionState.ONLINE -> stringResource(R.string.device_receiving_device_readings)
+                    ConnectionState.CONNECTING -> stringResource(R.string.device_waiting_for_the_esp32_to)
+                    ConnectionState.ERROR -> if (failedAttempts > 0) stringResource(R.string.device_retrying, failedAttempts) else stringResource(R.string.device_checking_connection_automatically)
+                    ConnectionState.OFFLINE -> stringResource(R.string.device_automatic_reconnect_is_paused)
                 }, style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
             }
         }
@@ -101,21 +103,21 @@ fun DeviceConnectionContent(connection: ConnectionState, savedAddress: String, l
         }
         if (connection == ConnectionState.ERROR) {
             Spacer(Modifier.height(12.dp))
-            Text(message ?: "Check rack power, Wi-Fi and the saved address.", color = AppColors.Warning,
+            Text(message ?: stringResource(R.string.device_check_rack_power_wi_fi), color = AppColors.Warning,
                 style = MaterialTheme.typography.bodyMedium)
-            Text("Read-only checks retry after a 5-second pause. Failed commands are not replayed.",
+            Text(stringResource(R.string.device_read_only_checks_retry_after),
                 color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(top = 8.dp))
         }
         if (lastReading != null) {
-            Text("${if (online) "Last reading" else "Last reading (stale)"}: " +
-                DateUtils.getRelativeTimeSpanString(lastReading, now, DateUtils.SECOND_IN_MILLIS),
+            Text(stringResource(if (online) R.string.device_last_reading_at else R.string.device_last_reading_stale_at,
+                DateUtils.getRelativeTimeSpanString(lastReading, now, DateUtils.SECOND_IN_MILLIS)),
                 color = if (online) AppColors.TextSecondary else AppColors.Warning,
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
         }
     }
     GlassCard(Modifier.fillMaxWidth()) {
-        Text("Connection settings", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+        Text(stringResource(R.string.control_connection_settings), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
             color = AppColors.TextPrimary)
         Spacer(Modifier.height(12.dp))
         if (onFindRacks != null) {
@@ -123,45 +125,45 @@ fun DeviceConnectionContent(connection: ConnectionState, savedAddress: String, l
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
                 if (search.searching) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                 else Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp)); Text(if (search.searching) "Searching this Wi-Fi…" else "Find my rack")
+                Spacer(Modifier.width(8.dp)); Text(if (search.searching) stringResource(R.string.device_searching_this_wi_fi) else stringResource(R.string.device_find_my_rack))
             }
             search.found?.let { found ->
-                if (found.isEmpty()) Text("No rack found. Check that it is powered, on this Wi-Fi and running firmware with network discovery, or enter its address below.",
+                if (found.isEmpty()) Text(stringResource(R.string.device_no_rack_found_check_that),
                     color = AppColors.Warning, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
                 found.forEach { rack ->
                     TextButton(onClick = { focus.clearFocus(); onConnectFound(rack) }, enabled = !connecting,
                         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                        Text("Connect to ${rack.name} · ${rack.address.removePrefix("http://")}", modifier = Modifier.fillMaxWidth())
+                        Text(stringResource(R.string.device_connect_to, rack.name, rack.address.removePrefix("http://")), modifier = Modifier.fillMaxWidth())
                     }
                 }
             }
             Spacer(Modifier.height(12.dp))
         }
-        OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text("Rack address") },
+        OutlinedTextField(value = address, onValueChange = { address = it }, label = { Text(stringResource(R.string.device_rack_address)) },
             placeholder = { Text("http://192.168.1.50") }, singleLine = true, enabled = !connecting,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { if (address.isNotBlank() && !connecting) connect() }),
             isError = validation != null, modifier = Modifier.fillMaxWidth(),
-            supportingText = { Text(validation ?: "Or use the current IP shown in the ESP32 Serial Monitor.") })
-        if (edited) Text("New address · connect to save and verify it", color = AppColors.Warning,
+            supportingText = { Text(validation ?: stringResource(R.string.device_or_use_the_current_ip)) })
+        if (edited) Text(stringResource(R.string.device_new_address_connect_to_save), color = AppColors.Warning,
             style = MaterialTheme.typography.bodySmall)
         Spacer(Modifier.height(12.dp))
         NeonAction(when {
-            connecting -> "Connecting…"
-            edited -> "Save address & connect"
-            online -> "Check connection"
-            connection == ConnectionState.ERROR -> "Retry now"
-            else -> "Connect rack"
+            connecting -> stringResource(R.string.conn_connecting)
+            edited -> stringResource(R.string.device_save_address_connect)
+            online -> stringResource(R.string.device_check_connection)
+            connection == ConnectionState.ERROR -> stringResource(R.string.device_retry_now)
+            else -> stringResource(R.string.home_connect)
         }, Icons.Outlined.Wifi, onClick = connect, enabled = address.isNotBlank() && !connecting,
             modifier = Modifier.fillMaxWidth())
         Spacer(Modifier.height(8.dp))
         OutlinedButton(onClick = onWifiSettings, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
             Icon(Icons.Outlined.Settings, contentDescription = null, modifier = Modifier.size(18.dp))
-            Spacer(Modifier.width(8.dp)); Text("Open Wi-Fi settings")
+            Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.device_open_wi_fi_settings))
         }
         if (connection != ConnectionState.OFFLINE) {
             TextButton(onClick = onDisconnect, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                Text("Disconnect & pause retries", color = AppColors.TextSecondary)
+                Text(stringResource(R.string.device_disconnect_pause_retries), color = AppColors.TextSecondary)
             }
         }
         if (connection == ConnectionState.OFFLINE && message != null) {
@@ -169,20 +171,20 @@ fun DeviceConnectionContent(connection: ConnectionState, savedAddress: String, l
         }
     }
     GlassCard(Modifier.fillMaxWidth()) {
-        Text("Connection guide", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
+        Text(stringResource(R.string.device_connection_guide), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
             color = AppColors.TextPrimary)
         Spacer(Modifier.height(8.dp))
         Text("1. Power on the ESP32.\n2. Join the same Wi-Fi network on your phone.\n3. Tap Find my rack, or enter the rack’s current address and connect.",
             color = AppColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
-        Text("Local Wi-Fi works without internet. Keep the phone connected if Android warns that this network has no internet.",
+        Text(stringResource(R.string.device_local_wi_fi_works_without),
             color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
         TextButton(onClick = { showHelp = !showHelp }, modifier = Modifier.heightIn(min = 48.dp)) {
-            Text(if (showHelp) "Hide device details" else "Device details & troubleshooting")
+            Text(if (showHelp) stringResource(R.string.device_hide_device_details) else stringResource(R.string.device_device_details_troubleshooting))
         }
         if (showHelp) {
-            Text("Firmware: ${firmware ?: "Not reported"}\nSaved address: ${savedAddress.ifBlank { "Not set" }}\nTransport: local Wi-Fi REST",
+            Text(stringResource(R.string.device_details, firmware ?: stringResource(R.string.device_not_reported), savedAddress.ifBlank { stringResource(R.string.device_not_set) }),
                 color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
-            Text("If the IP changes after a router or ESP32 restart, the app searches for the rack automatically; you can also tap Find my rack or update the address above. Guest Wi-Fi may block communication between devices. A connected rack does not guarantee that every lighting or sensor service is available.",
+            Text(stringResource(R.string.device_if_the_ip_changes_after),
                 color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 12.dp))
         }
     }

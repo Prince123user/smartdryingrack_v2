@@ -1,5 +1,7 @@
 package com.example.smartdryingrack.feature.settings
 
+import com.example.smartdryingrack.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Cloud
@@ -42,26 +44,26 @@ fun AccessTokenPanel(viewModel: RemoteAccessViewModel = hiltViewModel()) {
             NeonIcon(Icons.Outlined.Key)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("Rack access token", fontWeight = FontWeight.SemiBold, color = AppColors.TextPrimary)
-                Text(if (token != null) "Saved on this phone · ends …${token!!.takeLast(4)}"
-                    else "Not set. Firmware 1.2.0 needs it to accept commands over Wi-Fi.",
+                Text(stringResource(R.string.remote_access_rack_access_token), fontWeight = FontWeight.SemiBold, color = AppColors.TextPrimary)
+                Text(if (token != null) stringResource(R.string.remote_token_saved, token!!.takeLast(4))
+                    else stringResource(R.string.remote_access_not_set_firmware_1_2),
                     style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text("The app receives it automatically over the encrypted Bluetooth pairing. Without Bluetooth, type the token the rack prints on its Serial Monitor.",
+        Text(stringResource(R.string.remote_access_the_app_receives_it_automatically),
             style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            NeonAction("Get over Bluetooth", Icons.Outlined.Bluetooth, { viewModel.fetchToken(rotate = false) },
+            NeonAction(stringResource(R.string.remote_access_get_over_bluetooth), Icons.Outlined.Bluetooth, { viewModel.fetchToken(rotate = false) },
                 enabled = !status.busy && bluetooth == ConnectionState.ONLINE, modifier = Modifier.weight(1f))
-            NeonAction("New token", Icons.Outlined.Autorenew, { viewModel.fetchToken(rotate = true) },
+            NeonAction(stringResource(R.string.remote_access_new_token), Icons.Outlined.Autorenew, { viewModel.fetchToken(rotate = true) },
                 enabled = !status.busy && bluetooth == ConnectionState.ONLINE, modifier = Modifier.weight(1f), accent = AppColors.Warning)
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(value = manual, onValueChange = { manual = it.trim() }, label = { Text("Token from Serial Monitor") },
+        OutlinedTextField(value = manual, onValueChange = { manual = it.trim() }, label = { Text(stringResource(R.string.remote_access_token_from_serial_monitor)) },
             singleLine = true, modifier = Modifier.fillMaxWidth(), visualTransformation = PasswordVisualTransformation(),
-            trailingIcon = { TextButton(onClick = { viewModel.saveToken(manual); manual = "" }, enabled = manual.length == 32) { Text("Save") } })
+            trailingIcon = { TextButton(onClick = { viewModel.saveToken(manual); manual = "" }, enabled = manual.length == 32) { Text(stringResource(R.string.device_settings_save)) } })
         StatusText(status)
     }
 }
@@ -84,37 +86,36 @@ fun RemoteAccessPanel(viewModel: RemoteAccessViewModel = hiltViewModel()) {
             NeonIcon(Icons.Outlined.Cloud)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("Remote access (MQTT)", fontWeight = FontWeight.SemiBold, color = AppColors.TextPrimary)
+                Text(stringResource(R.string.remote_access_remote_access_mqtt), fontWeight = FontWeight.SemiBold, color = AppColors.TextPrimary)
                 Text(when {
-                    !saved.enabled -> "Off. Control the rack away from home through your own MQTT broker."
-                    connection == ConnectionState.ONLINE -> "Connected through ${saved.host}"
-                    else -> linkMessage ?: "Connecting to ${saved.host}…"
+                    !saved.enabled -> stringResource(R.string.remote_access_off_control_the_rack_away)
+                    connection == ConnectionState.ONLINE -> stringResource(R.string.remote_connected_through, saved.host)
+                    else -> linkMessage ?: stringResource(R.string.remote_connecting_to, saved.host)
                 }, style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
             }
             Switch(checked = enabled, onCheckedChange = { enabled = it })
         }
         if (enabled) {
             Spacer(Modifier.height(8.dp))
-            Text("Use a broker that requires a password, with TLS when it is on the internet (for example HiveMQ Cloud). " +
-                "Home Assistant finds the rack on the same broker automatically.",
+            Text(stringResource(R.string.remote_access_use_a_broker_that_requires),
                 style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
-            OutlinedTextField(host, { host = it.trim() }, label = { Text("Broker host") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(host, { host = it.trim() }, label = { Text(stringResource(R.string.remote_access_broker_host)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, label = { Text("Port") }, singleLine = true,
+                OutlinedTextField(port, { port = it.filter(Char::isDigit).take(5) }, label = { Text(stringResource(R.string.remote_access_port)) }, singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.weight(1f))
-                Text("TLS", color = AppColors.TextPrimary)
+                Text(stringResource(R.string.remote_access_tls), color = AppColors.TextPrimary)
                 Switch(checked = tls, onCheckedChange = { tls = it; port = if (it) "8883" else "1883" })
             }
-            OutlinedTextField(username, { username = it }, label = { Text("Username") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(password, { password = it }, label = { Text("Password") }, singleLine = true,
+            OutlinedTextField(username, { username = it }, label = { Text(stringResource(R.string.remote_access_username)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(password, { password = it }, label = { Text(stringResource(R.string.remote_access_password)) }, singleLine = true,
                 visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth())
             if (saved.deviceId == null) {
-                Text("Connect to the rack once at home so the app learns which rack to control.",
+                Text(stringResource(R.string.remote_access_connect_to_the_rack_once),
                     style = MaterialTheme.typography.bodySmall, color = AppColors.Warning)
             }
         }
         Spacer(Modifier.height(8.dp))
-        NeonAction("Save", Icons.Outlined.Save, {
+        NeonAction(stringResource(R.string.device_settings_save), Icons.Outlined.Save, {
             viewModel.saveRemote(MqttRemoteConfig(enabled, host, port.toIntOrNull() ?: 0, tls, username, password, saved.deviceId))
         }, enabled = !status.busy, modifier = Modifier.fillMaxWidth())
         StatusText(status)

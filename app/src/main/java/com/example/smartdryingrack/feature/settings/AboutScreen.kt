@@ -1,5 +1,7 @@
 package com.example.smartdryingrack.feature.settings
 
+import com.example.smartdryingrack.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -10,13 +12,13 @@ import com.example.smartdryingrack.core.designsystem.*
 @Composable
 fun AboutScreen(onBack: () -> Unit) {
     ScreenColumn {
-        SettingsHeading("About", onBack)
+        SettingsHeading(stringResource(R.string.about_about), onBack)
         GlassCard(Modifier.fillMaxWidth()) {
-            Text("Smart Drying Rack", style = MaterialTheme.typography.titleLarge)
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleLarge)
             Text("Version ${BuildConfig.VERSION_NAME} · Wi-Fi REST", color = AppColors.Primary)
-            Text("Monitor your rack, control movement and keep a local history of events.", color = AppColors.TextSecondary)
+            Text(stringResource(R.string.about_monitor_your_rack_control_movement), color = AppColors.TextSecondary)
         }
-        Text("Settings, rack address and the latest 100 events are stored on this phone. The app sends status requests and commands to the rack address you choose. No cloud account is required.", color = AppColors.TextSecondary)
-        Text("For reliable unattended operation, the physical rack must implement its own rain and motor safety controls. This app is a companion, not a replacement for those controls.", color = AppColors.TextSecondary)
+        Text(stringResource(R.string.about_settings_rack_address_and_the), color = AppColors.TextSecondary)
+        Text(stringResource(R.string.about_for_reliable_unattended_operation_the), color = AppColors.TextSecondary)
     }
 }

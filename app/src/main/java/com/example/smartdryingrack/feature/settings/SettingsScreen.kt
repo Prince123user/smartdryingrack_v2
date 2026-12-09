@@ -1,5 +1,7 @@
 package com.example.smartdryingrack.feature.settings
 
+import com.example.smartdryingrack.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
@@ -37,17 +39,17 @@ fun SettingsScreen(settings: AutomationSettings = AutomationSettings(), connecti
             showPosition = false,
             modifier = Modifier.heightIn(min = 170.dp, max = 225.dp)
         )
-        SettingsSection("Device")
-        NeonFeatureRow("ESP32 rack", settings.deviceName, Icons.Outlined.Memory, onNavigateDevice)
+        SettingsSection(stringResource(R.string.settings_device))
+        NeonFeatureRow(stringResource(R.string.settings_esp32_rack), settings.deviceName, Icons.Outlined.Memory, onNavigateDevice)
         DeviceConnectionCard(connection, onNavigateDevice)
-        NeonFeatureRow("Rain protection", "Connected sensor protection and device-side safety", Icons.Outlined.Umbrella, onNavigateAutomation)
-        NeonFeatureRow("Notifications", "In-app alerts and persistent event history", Icons.Outlined.Notifications, onNavigateNotifications)
-        NeonFeatureRow("Temperature unit", "Celsius (°C)", Icons.Outlined.Thermostat)
-        NeonFeatureRow("Appearance", if (settings.darkTheme) "Midnight cyan theme" else "Light theme", Icons.Outlined.Palette, onNavigateAppearance)
-        NeonFeatureRow("Device Settings", "Address, Wi-Fi status and firmware details", Icons.Outlined.Settings, onNavigateDevice)
-        NeonFeatureRow("Automation", "Manage rain protection and sensor sensitivity", Icons.Outlined.Tune, onNavigateAutomation)
-        NeonFeatureRow("Notification Settings", "Customize alerts and events", Icons.Outlined.Notifications, onNavigateNotifications)
-        NeonFeatureRow("About Smart Drying Rack", "Version ${BuildConfig.VERSION_NAME} · local Wi-Fi REST", Icons.Outlined.Info, onNavigateAbout)
+        NeonFeatureRow(stringResource(R.string.settings_rain_protection), stringResource(R.string.settings_connected_sensor_protection_and_device), Icons.Outlined.Umbrella, onNavigateAutomation)
+        NeonFeatureRow(stringResource(R.string.notifications), stringResource(R.string.settings_in_app_alerts_and_persistent), Icons.Outlined.Notifications, onNavigateNotifications)
+        NeonFeatureRow(stringResource(R.string.settings_temperature_unit), stringResource(R.string.settings_celsius_c), Icons.Outlined.Thermostat)
+        NeonFeatureRow(stringResource(R.string.appearance_settings_appearance), if (settings.darkTheme) stringResource(R.string.settings_midnight_cyan_theme) else stringResource(R.string.settings_light_theme), Icons.Outlined.Palette, onNavigateAppearance)
+        NeonFeatureRow(stringResource(R.string.device_settings_device_settings), stringResource(R.string.settings_address_wi_fi_status_and), Icons.Outlined.Settings, onNavigateDevice)
+        NeonFeatureRow(stringResource(R.string.automation_settings_automation), stringResource(R.string.settings_manage_rain_protection_and_sensor), Icons.Outlined.Tune, onNavigateAutomation)
+        NeonFeatureRow(stringResource(R.string.notification_settings_notification_settings), stringResource(R.string.settings_customize_alerts_and_events), Icons.Outlined.Notifications, onNavigateNotifications)
+        NeonFeatureRow(stringResource(R.string.settings_about_smart_drying_rack), stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), Icons.Outlined.Info, onNavigateAbout)
     }
 }
 

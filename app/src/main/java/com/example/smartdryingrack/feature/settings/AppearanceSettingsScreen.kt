@@ -1,5 +1,7 @@
 package com.example.smartdryingrack.feature.settings
 
+import com.example.smartdryingrack.R
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -12,11 +14,11 @@ import com.example.smartdryingrack.core.designsystem.*
 fun AppearanceSettingsScreen(onBack: () -> Unit, viewModel: SettingsViewModel = hiltViewModel()) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     ScreenColumn {
-        SettingsHeading("Appearance", onBack)
+        SettingsHeading(stringResource(R.string.appearance_settings_appearance), onBack)
         GlassCard(Modifier.fillMaxWidth()) {
-            Text("Midnight cyan", style = MaterialTheme.typography.titleMedium)
-            Text("Dark navy surfaces, luminous cyan controls and detailed rack artwork inspired by your reference.", color = AppColors.TextSecondary)
-            FuturisticToggle("Dark theme", settings.darkTheme) { dark -> viewModel.update { it.copy(darkTheme = dark) } }
+            Text(stringResource(R.string.appearance_settings_midnight_cyan), style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.appearance_settings_dark_navy_surfaces_luminous_cyan), color = AppColors.TextSecondary)
+            FuturisticToggle(stringResource(R.string.appearance_settings_dark_theme), settings.darkTheme) { dark -> viewModel.update { it.copy(darkTheme = dark) } }
         }
     }
 }

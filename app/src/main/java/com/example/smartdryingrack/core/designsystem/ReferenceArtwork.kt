@@ -1,5 +1,6 @@
 package com.example.smartdryingrack.core.designsystem
 
+import androidx.compose.ui.res.stringResource
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
@@ -28,5 +29,5 @@ fun ReferenceArtwork(@DrawableRes resource: Int, top: Int, bottom: Int,
 fun ReferenceRack(modifier: Modifier = Modifier, rain: Boolean = false) {
     ReferenceArtwork(if (rain) R.drawable.reference_rain else R.drawable.reference_dashboard,
         if (rain) 440 else 335, if (rain) 1550 else 945, modifier,
-        "Illustration of a motorized drying rack with hanging laundry")
+        stringResource(R.string.welcome_artwork))
 }

@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -93,9 +95,10 @@ fun RackState.labelRes(): Int = when (this) {
  * that must never scroll out of sight, such as the emergency stop.
  */
 fun ScreenColumn(modifier: Modifier = Modifier, footer: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
-    Box(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         CircuitBackground()
-        Column(Modifier.fillMaxSize()) {
+        // On tablets and landscape, keep a readable column width instead of stretching edge to edge.
+        Column(Modifier.fillMaxHeight().widthIn(max = Dimens.MaxContentWidth).fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
                 .padding(start = Dimens.ScreenPadding, end = Dimens.ScreenPadding, top = 16.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(Dimens.Gap), content = content)
@@ -218,13 +221,13 @@ fun RackStatusCard(
                 Text(stringResource(state.labelRes()), style = MaterialTheme.typography.titleMedium,
                     color = AppColors.TextPrimary, fontWeight = FontWeight.Bold)
                 Text(when {
-                    rainConfirmed -> "Rain confirmed · protection requested"
-                    state == RackState.EXTENDED -> "Ready for drying"
-                    state == RackState.RETRACTED -> "Rack is sheltered"
-                    state == RackState.EXTENDING || state == RackState.RETRACTING -> "Movement reported by the rack"
-                    state == RackState.ERROR -> "Inspect your rack before reconnecting"
-                    state == RackState.STOPPED -> "Movement stopped"
-                    else -> "Waiting for live position telemetry"
+                    rainConfirmed -> stringResource(R.string.components_rain_confirmed_protection_requested)
+                    state == RackState.EXTENDED -> stringResource(R.string.components_ready_for_drying)
+                    state == RackState.RETRACTED -> stringResource(R.string.components_rack_is_sheltered)
+                    state == RackState.EXTENDING || state == RackState.RETRACTING -> stringResource(R.string.components_movement_reported_by_the_rack)
+                    state == RackState.ERROR -> stringResource(R.string.components_inspect_your_rack_before_reconnecting)
+                    state == RackState.STOPPED -> stringResource(R.string.components_movement_stopped)
+                    else -> stringResource(R.string.components_waiting_for_live_position_telemetry)
                 }, style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
             }
         }
@@ -365,7 +368,7 @@ fun ErrorStateCard(title: String, message: String, onRetry: () -> Unit, modifier
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, AppColors.Danger)
         ) {
-            Text("RETRY", color = AppColors.Danger, fontWeight = FontWeight.SemiBold)
+            Text(stringResource(R.string.components_retry), color = AppColors.Danger, fontWeight = FontWeight.SemiBold)
         }
     }
 }

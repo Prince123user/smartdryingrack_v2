@@ -1,5 +1,6 @@
 package com.example.smartdryingrack.feature.history
 
+import com.example.smartdryingrack.R
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -48,29 +49,29 @@ fun HistoryScreen(state: HistoryUiState) {
     val points = state.temperatures.filter { it.timestamp >= start }
     ScreenColumn {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Today" to Icons.Outlined.Today, "Week" to Icons.Outlined.DateRange, "Month" to Icons.Outlined.CalendarMonth)
+            listOf(stringResource(R.string.history_today) to Icons.Outlined.Today, stringResource(R.string.history_week) to Icons.Outlined.DateRange, stringResource(R.string.history_month) to Icons.Outlined.CalendarMonth)
                 .forEachIndexed { index, (label, icon) ->
                     NeonAction(label, icon, { range = index }, modifier = Modifier.weight(1f),
                         accent = if (range == index) AppColors.Primary else AppColors.TextSecondary)
                 }
         }
         RackHero(com.example.smartdryingrack.domain.model.RackState.UNKNOWN, showPosition = false)
-        Text("Temperature (°C)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.history_temperature_c), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         TemperatureChart(points)
-        Text("Measurements are saved every five minutes while the app is connected and kept for 90 days.",
+        Text(stringResource(R.string.history_measurements_are_saved_every_five),
             style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
-        Text("Last 30 days", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.history_last_30_days), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            MonthStat("Rain saves", state.month.rainRetractions, Modifier.weight(1f))
-            MonthStat("Auto moves", state.month.automaticMoves, Modifier.weight(1f))
-            MonthStat("Dry loads", state.month.dryLoads, Modifier.weight(1f))
+            MonthStat(stringResource(R.string.stat_rain_saves), state.month.rainRetractions, Modifier.weight(1f))
+            MonthStat(stringResource(R.string.history_auto_moves), state.month.automaticMoves, Modifier.weight(1f))
+            MonthStat(stringResource(R.string.history_dry_loads), state.month.dryLoads, Modifier.weight(1f))
         }
         state.month.averageDryingMinutes?.let { minutes ->
-            Text("Average time from extending to dry: ${minutes / 60} h ${minutes % 60} min",
+            Text(stringResource(R.string.history_average_dry_time, minutes / 60, minutes % 60),
                 style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
         }
-        Text("Rack activity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-        if (state.recent.isEmpty()) NeonFeatureRow("No activity yet", "Connect your rack to start its local timeline.", Icons.Outlined.History)
+        Text(stringResource(R.string.history_rack_activity), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        if (state.recent.isEmpty()) NeonFeatureRow(stringResource(R.string.history_no_activity_yet), stringResource(R.string.history_connect_your_rack_to_start), Icons.Outlined.History)
         state.recent.take(100).forEach { event ->
             key(event.id) {
                 NeonFeatureRow(stringResource(event.type.titleRes()), eventTime(context, event.timestamp), event.type.eventIcon(),
@@ -97,9 +98,9 @@ fun TemperatureChart(points: List<TemperaturePoint>) {
             Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 NeonIcon(Icons.AutoMirrored.Outlined.ShowChart, modifier = Modifier.size(54.dp))
-                Text("Waiting for temperature history", fontWeight = FontWeight.SemiBold, color = AppColors.TextPrimary,
+                Text(stringResource(R.string.history_waiting_for_temperature_history), fontWeight = FontWeight.SemiBold, color = AppColors.TextPrimary,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                Text("Connect your rack. The trend appears after two measurements, recorded five minutes apart.",
+                Text(stringResource(R.string.history_connect_your_rack_the_trend),
                     color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }

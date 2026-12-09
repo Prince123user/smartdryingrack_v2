@@ -360,6 +360,30 @@ class NavigationRenderTest {
         org.mockito.Mockito.verify(actions).send(com.example.smartdryingrack.domain.model.RackAction.EXTEND)
         capture("19-control-rain-confirm", "Rain is forecast (80%).")
     }
+
+    @Test fun controlAtDoubleFontSizeKeepsStopAndMovementReachable() {
+        val actions = org.mockito.Mockito.mock(com.example.smartdryingrack.feature.control.ControlActions::class.java)
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                val density = androidx.compose.ui.platform.LocalDensity.current
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 2f)) {
+                    SmartDryingRackTheme { Surface { com.example.smartdryingrack.feature.control.ControlScreen(onlineExtended, actions) } }
+                }
+            }
+        }
+        capture("21-control-font-2x", "Rack retracted")
+        compose.onNodeWithText("EMERGENCY STOP").assertIsDisplayed()
+        compose.onNodeWithText("Extend").performScrollTo().assertIsDisplayed().performClick()
+        org.mockito.Mockito.verify(actions).send(com.example.smartdryingrack.domain.model.RackAction.EXTEND)
+        // The rack's own controls keep at least a 48 dp touch target. (Material chips and
+        // buttons enforce theirs with minimumInteractiveComponentSize.)
+        val minPx = 48f * compose.activity.resources.displayMetrics.density - 0.5f
+        listOf(hasText("EMERGENCY STOP"), hasText("Extend"), hasText("Retract"), hasContentDescription("Buzzer")).forEach { matcher ->
+            val node = compose.onNode(matcher and hasClickAction(), useUnmergedTree = false).fetchSemanticsNode()
+            check(node.size.height >= minPx) { "Touch target too small: ${node.size} < $minPx for ${node.config}" }
+        }
+    }
 }
 
 /** Marks onboarding as done, as for anyone who set up the app before this screen existed. */
