@@ -14,7 +14,7 @@
     <string name="ble_find">Find racks nearby</string>
     <string name="ble_search_again">Search again</string>
     <string name="ble_searching">Searching nearby…</string>
-    <string name="ble_none_found">No rack found. Stay within a few metres of a powered rack running Bluetooth firmware.</string>
+    <string name="ble_none_found">No rack found. Check the rack is powered and its Serial Monitor shows “Bluetooth ready”, stay within a few metres, and turn on Location (some phones need it to find Bluetooth devices).</string>
     <string name="ble_none_found_location">No rack found. Stay within a few metres of a powered rack running Bluetooth firmware, and turn on Location.</string>
     <string name="ble_pair">Pair %1$s</string>
     <string name="ble_passkey_hint">Android will ask for the rack’s 6-digit Bluetooth passkey. It is printed on the Arduino Serial Monitor (115200 baud) when the rack starts: ‘Bluetooth pairing passkey: …’.</string>

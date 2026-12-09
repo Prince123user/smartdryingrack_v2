@@ -16,7 +16,6 @@ import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
 import android.bluetooth.le.ScanCallback
-import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
@@ -434,14 +433,17 @@ class BleRackController @Inject constructor(
         }
         val callback = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, result: ScanResult) {
-                val name = result.scanRecord?.deviceName ?: result.device.name ?: "Drying rack"
-                trySend(BleRackCandidate(name, result.device.address, result.rssi))
+                val record = result.scanRecord
+                val name = record?.deviceName ?: runCatching { result.device.name }.getOrNull()
+                // The service ID can sit in the scan response instead of the advert, so also accept the rack's name.
+                val isRack = record?.serviceUuids?.contains(ParcelUuid(RackBle.SERVICE)) == true ||
+                    name?.startsWith("SmartRack", ignoreCase = true) == true
+                if (isRack) trySend(BleRackCandidate(name ?: "Drying rack", result.device.address, result.rssi))
             }
             override fun onScanFailed(errorCode: Int) { close(IOException("Bluetooth search failed ($errorCode).")) }
         }
-        val filter = ScanFilter.Builder().setServiceUuid(ParcelUuid(RackBle.SERVICE)).build()
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        scanner.startScan(listOf(filter), settings, callback)
+        scanner.startScan(null, settings, callback)
         awaitClose { runCatching { scanner.stopScan(callback) } }
     }
 
