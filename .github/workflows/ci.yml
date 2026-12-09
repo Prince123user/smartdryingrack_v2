@@ -25,11 +25,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       # Robolectric downloads its Android framework jars from Maven Central at test
       # time; keep them between runs so a network hiccup cannot fail the tests.
+      # Robolectric keeps its Android jars under the test home set in app/build.gradle.kts.
       - uses: actions/cache@v4
         with:
-          path: ~/.m2/repository/org/robolectric
-          key: robolectric-${{ hashFiles('gradle/libs.versions.toml', 'app/build.gradle.kts') }}
-          restore-keys: robolectric-
+          path: ~/.gradle/robolectric-test-home/.m2/repository/org/robolectric
+          key: robolectric-4.14.1-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-4.14.1-
+      - name: Download Robolectric Android jars (with retries)
+        run: |
+          base=https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented
+          dir=~/.gradle/robolectric-test-home/.m2/repository/org/robolectric/android-all-instrumented
+          for v in 9-robolectric-4913185-2-i7 14-robolectric-10818077-i7 15-robolectric-12650502-i7; do
+            mkdir -p "$dir/$v"
+            for ext in pom pom.sha512 jar jar.sha512; do
+              f="$dir/$v/android-all-instrumented-$v.$ext"
+              [ -s "$f" ] || curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "$f" "$base/$v/android-all-instrumented-$v.$ext"
+            done
+            # Same checksum check Robolectric does, so a truncated download is never used.
+            echo "$(cut -d' ' -f1 < "$dir/$v/android-all-instrumented-$v.jar.sha512")  $dir/$v/android-all-instrumented-$v.jar" | sha512sum -c -
+          done
       - name: Build, lint and release (R8) build
         run: ./gradlew --no-daemon :app:assembleDebug :app:lintDebug :app:assembleRelease
       - name: Unit and UI tests (one retry for a failed Robolectric download)
