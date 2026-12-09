@@ -30,6 +30,13 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.runtime.remember
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import com.example.smartdryingrack.feature.voice.VoiceButton
+import com.example.smartdryingrack.feature.voice.VoiceFeedback
+import com.example.smartdryingrack.feature.voice.VoiceViewModel
+import com.example.smartdryingrack.feature.voice.rememberVoiceInput
+import kotlinx.coroutines.launch
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavBackStackEntry
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -103,6 +110,10 @@ fun SmartDryingRackRoot(viewModel: SettingsViewModel = hiltViewModel(), startDes
     val badge by status.badge.collectAsStateWithLifecycle()
     val view = LocalView.current
     val animate = rememberAnimationsEnabled()
+    val voice: VoiceViewModel = hiltViewModel()
+    val snackbar = remember { SnackbarHostState() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val listen = rememberVoiceInput(voice) { problem -> scope.launch { snackbar.showSnackbar(problem) } }
     SideEffect {
         val activity = view.context as? android.app.Activity
         activity?.let {
@@ -129,8 +140,10 @@ fun SmartDryingRackRoot(viewModel: SettingsViewModel = hiltViewModel(), startDes
         val showBars = current in TAB_ROUTES || current in SECONDARY_WITH_BARS
         val title = Destination.entries.firstOrNull { it.route == current }?.title ?: SECONDARY_WITH_BARS[current] ?: R.string.title_home
 
+        VoiceFeedback(voice, snackbar, onSpeakAgain = listen)
         Scaffold(
             containerColor = AppColors.Background,
+            snackbarHost = { SnackbarHost(snackbar) },
             topBar = {
                 if (showBars) {
                     TopAppBar(
@@ -143,6 +156,7 @@ fun SmartDryingRackRoot(viewModel: SettingsViewModel = hiltViewModel(), startDes
                         },
                         actions = {
                             ConnectionChip(badge) { nav.navigate("device_settings") { launchSingleTop = true } }
+                            VoiceButton(listen)
                             IconButton(onClick = { nav.navigateToTab(Destination.ALERTS) }) {
                                 BadgedBox(badge = { if (unreadAlerts > 0) Badge { Text(if (unreadAlerts > 99) "99+" else unreadAlerts.toString()) } }) {
                                     Icon(Icons.Outlined.Notifications, contentDescription = stringResource(R.string.notifications), tint = AppColors.Primary)

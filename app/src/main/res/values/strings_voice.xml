@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="voice_button">Voice command</string>
+    <string name="voice_prompt">Say a command, like “Retract the rack” or “Turn on the front light”</string>
+    <string name="voice_unavailable">Voice input isn’t available on this phone. Install or enable Google speech services.</string>
+    <string name="voice_not_understood">Didn’t catch a command in “%1$s”.</string>
+    <string name="voice_working">Working…</string>
+    <string name="voice_stopping">Stop sent to the rack.</string>
+    <string name="voice_extending">Extending the rack.</string>
+    <string name="voice_retracting">Retracting the rack.</string>
+    <string name="voice_mode_auto">Switching to AUTO mode.</string>
+    <string name="voice_mode_manual">Switching to MANUAL mode.</string>
+    <string name="voice_all_lights">All lights</string>
+    <string name="voice_lights_on">%1$s on.</string>
+    <string name="voice_lights_off">%1$s off.</string>
+    <string name="voice_lights_level">%1$s at %2$d%%.</string>
+    <string name="voice_lights_offline">Not connected to the rack, so the lights can’t be changed.</string>
+    <string name="voice_lights_unreachable">Couldn’t reach the house lights. Check the connection and try again.</string>
+    <string name="voice_lights_unavailable">Those lights aren’t available on the rack.</string>
+    <string name="voice_lights_not_confirmed">The rack didn’t confirm the light change. Check House Lights.</string>
+    <string name="voice_confirm_title">Extend in the rain?</string>
+    <string name="voice_confirm_body">Rain is detected or forecast. In MANUAL mode the rack will not come back in by itself.</string>
+    <string name="voice_help_title">Voice commands</string>
+    <string name="voice_help_body">Rack: “Extend the rack”, “Retract the rack”, “Stop”\nMode: “Auto mode”, “Manual mode”\nLights: “Turn on all lights”, “Turn off the front light”, “Balcony light 50 percent”\nZones: front, left, right, back, CR, balcony\nTagalog: “Ilabas”, “Ipasok”, “Buksan ang ilaw sa harap”, “Patayin lahat ng ilaw”</string>
+    <string name="voice_try_again">Speak again</string>
+    <string name="voice_close">Close</string>
+</resources>
