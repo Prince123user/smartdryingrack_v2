@@ -249,7 +249,8 @@ class NavigationRenderTest {
         }
         compose.onNodeWithText("Connect rack").performScrollTo().assertIsDisplayed().performClick()
         compose.runOnIdle { check(connectTapped) }
-        compose.onNodeWithText("Retract rack").assertIsNotEnabled()
+        // Offline, Connect is the one main action; Retract is not offered as a dead button.
+        compose.onNodeWithText("Retract rack").assertDoesNotExist()
         capture("09-large-text-light-dashboard")
     }
 
@@ -309,6 +310,55 @@ class NavigationRenderTest {
                 compose.onNodeWithText("Set up your rack’s Wi-Fi connection").assertExists()
             }
         }
+    }
+
+    private fun showControl(state: com.example.smartdryingrack.feature.control.ControlUiState,
+                            actions: com.example.smartdryingrack.feature.control.ControlActions) {
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                SmartDryingRackTheme { Surface { com.example.smartdryingrack.feature.control.ControlScreen(state, actions) } }
+            }
+        }
+    }
+    private val onlineExtended = com.example.smartdryingrack.feature.control.ControlUiState(
+        connection = com.example.smartdryingrack.domain.model.ConnectionState.ONLINE,
+        rackState = com.example.smartdryingrack.domain.model.RackState.RETRACTED,
+        availability = com.example.smartdryingrack.domain.model.computeAvailability(
+            com.example.smartdryingrack.domain.model.RackState.RETRACTED, com.example.smartdryingrack.domain.model.RackMode.MANUAL,
+            com.example.smartdryingrack.domain.model.ConnectionState.ONLINE))
+
+    @Test fun emergencyStopIsVisibleWithoutScrolling() {
+        val actions = org.mockito.Mockito.mock(com.example.smartdryingrack.feature.control.ControlActions::class.java)
+        showControl(onlineExtended, actions)
+        compose.onNodeWithText("EMERGENCY STOP").assertIsDisplayed().performClick()
+        org.mockito.Mockito.verify(actions).emergencyStop()
+        // Still visible with the content scrolled all the way down.
+        compose.onNodeWithText("Schedule").performScrollTo()
+        compose.onNodeWithText("EMERGENCY STOP").assertIsDisplayed()
+    }
+
+    @Test fun refusalReasonIsShownUnderTheMovementButtons() {
+        val actions = org.mockito.Mockito.mock(com.example.smartdryingrack.feature.control.ControlActions::class.java)
+        showControl(onlineExtended.copy(rejection = com.example.smartdryingrack.domain.model.RejectReason.DEVICE_REFUSED,
+            refusal = "The rack is already retracted"), actions)
+        val reason = compose.onNodeWithText("The rack is already retracted").assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+        val retract = compose.onNodeWithText("Retract").fetchSemanticsNode().boundsInRoot
+        val lights = compose.onNodeWithText("House Lights").fetchSemanticsNode().boundsInRoot
+        check(reason.top > retract.bottom && reason.top < lights.top) { "Refusal is not directly under the movement buttons." }
+    }
+
+    @Test fun extendingInManualWhileRainIsLikelyAsksFirst() {
+        val actions = org.mockito.Mockito.mock(com.example.smartdryingrack.feature.control.ControlActions::class.java)
+        showControl(onlineExtended.copy(rainWarning = com.example.smartdryingrack.feature.control.RainWarning(false, 80)), actions)
+        compose.onNodeWithText("Rain is forecast (80%).").assertExists()
+        compose.onNodeWithText("Extend").performClick()
+        compose.onNodeWithText("Extend in the rain?").assertIsDisplayed()
+        compose.onNodeWithText("Cancel").performClick()
+        org.mockito.Mockito.verify(actions, org.mockito.Mockito.never()).send(com.example.smartdryingrack.domain.model.RackAction.EXTEND)
+        compose.onNodeWithText("Extend").performClick()
+        compose.onNodeWithText("Extend anyway").performClick()
+        org.mockito.Mockito.verify(actions).send(com.example.smartdryingrack.domain.model.RackAction.EXTEND)
+        capture("19-control-rain-confirm", "Rain is forecast (80%).")
     }
 }
 

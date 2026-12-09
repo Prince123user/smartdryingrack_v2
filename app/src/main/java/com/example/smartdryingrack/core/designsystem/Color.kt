@@ -41,6 +41,11 @@ object AppColors {
         @Composable get() = if (LocalDarkTheme.current) DarkAppColors.BorderSubtle else LightAppColors.BorderSubtle
     val GlassSurface: Color
         @Composable get() = if (LocalDarkTheme.current) DarkAppColors.GlassSurface else LightAppColors.GlassSurface
+    /** Sensor accents; always shown next to an icon and a label. */
+    val Temperature: Color
+        @Composable get() = if (LocalDarkTheme.current) DarkAppColors.Temperature else LightAppColors.Temperature
+    val Humidity: Color
+        @Composable get() = if (LocalDarkTheme.current) DarkAppColors.Humidity else LightAppColors.Humidity
 }
 
 object DarkAppColors {
@@ -52,7 +57,7 @@ object DarkAppColors {
     val ElevatedCard = Color(0xFF19314A)
     val Primary = Color(0xFF16E3F4) // Futuristic Electric Blue
     val PrimaryVariant = Color(0xFF00A9C8)
-    val Success = Color(0xFF2AEAD0) // Modern Green
+    val Success = Color(0xFF4ADE80) // Green, distinct from the cyan primary
     val Warning = Color(0xFFFFB020) // Amber / Orange
     val Danger = Color(0xFFFF4D5E)  // Red / Rain / Error
     val Cyan = Color(0xFF00E5FF)    // Secondary Accent
@@ -62,6 +67,8 @@ object DarkAppColors {
     val Border = Color(0xFF264869)
     val BorderSubtle = Color(0xFF18334C)
     val GlassSurface = Color(0xE6102438)
+    val Temperature = Color(0xFFFF687C)
+    val Humidity = Color(0xFF47B8FF)
 }
 
 object LightAppColors {
@@ -73,7 +80,7 @@ object LightAppColors {
     val ElevatedCard = Color(0xFFEEF2F7)
     val Primary = Color(0xFF007F99)
     val PrimaryVariant = Color(0xFF006476)
-    val Success = Color(0xFF007F99)
+    val Success = Color(0xFF15803D) // 5.0:1 on white
     val Warning = Color(0xFF945600)
     val Danger = Color(0xFFDC2626)
     val Cyan = Color(0xFF007F99)
@@ -83,4 +90,6 @@ object LightAppColors {
     val Border = Color(0xFFCBD5E1)
     val BorderSubtle = Color(0xFFE2E8F0)
     val GlassSurface = Color(0xCCFFFFFF)
+    val Temperature = Color(0xFFB4233A)
+    val Humidity = Color(0xFF0067A8)
 }

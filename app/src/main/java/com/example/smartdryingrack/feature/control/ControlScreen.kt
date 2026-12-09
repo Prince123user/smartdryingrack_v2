@@ -19,6 +19,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -81,65 +89,117 @@ private fun RejectReason.res(): Int = when (this) {
 @Composable
 fun ControlScreen(state: ControlUiState, actions: ControlActions, onHouseLights: () -> Unit = {}, onConnectionSettings: () -> Unit = {}) {
     val online = state.connection == ConnectionState.ONLINE
-    ScreenColumn {
+    val haptic = LocalHapticFeedback.current
+    var confirmExtend by rememberSaveable { mutableStateOf(false) }
+    val move = { action: RackAction ->
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        actions.send(action)
+    }
+    // Emergency stop is pinned below the scrolling content so it can never scroll out of sight.
+    ScreenColumn(footer = { EmergencyStopButton(onClick = actions::emergencyStop, modifier = Modifier.fillMaxWidth()) }) {
         ModeSelector(state.mode, actions::setMode, Modifier.fillMaxWidth())
-        NeonFeatureRow("House Lights", "Control six independent dimmable LEDs", Icons.Outlined.Lightbulb, onHouseLights)
 
         if (!online) {
             GlassCard(Modifier.fillMaxWidth(), AppColors.Warning) {
-                Text(if (state.pendingMovement != null) "Connection lost · movement outcome unknown" else "Rack connection unavailable",
-                    color = AppColors.Warning, fontWeight = FontWeight.Bold)
-                Text("Current movement and position cannot be verified. Check the rack before retrying a command.",
-                    color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
-                TextButton(onClick = onConnectionSettings) { Text("Connection settings") }
+                StatusText(Icons.Outlined.CloudOff, stringResource(if (state.pendingMovement != null) R.string.control_lost_moving else R.string.control_unavailable),
+                    AppColors.Warning, bold = true)
+                Text(stringResource(R.string.control_unverified), color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+                TextButton(onClick = onConnectionSettings) { Text(stringResource(R.string.control_connection_settings)) }
             }
         }
         RackHero(if (online) state.rackState else RackState.UNKNOWN)
-        if (online && state.pendingMovement != null) {
-            Text("Movement accepted. Waiting for updated device state.", color = AppColors.Primary)
-        } else if (online && state.rackState in setOf(RackState.UNKNOWN, RackState.ERROR)) {
-            Text(if (state.rackState == RackState.UNKNOWN) "Position is unknown. Retract is available; check the rack before extending it."
-                else "The rack reports a fault. Inspect it and reconnect before moving it.", color = AppColors.Warning)
+        MotionStatus(state, online)
+        if (online) state.rainWarning?.let { warning ->
+            StatusText(Icons.Outlined.Umbrella, if (warning.detected) stringResource(R.string.control_rain_now)
+                else stringResource(R.string.control_rain_forecast, warning.probability ?: 0), AppColors.Warning)
         }
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            MovementAction("Extend", Icons.Outlined.KeyboardDoubleArrowUp,
-                state.availability.extend == null, { actions.send(RackAction.EXTEND) }, Modifier.weight(1f))
-            MovementAction("Retract", Icons.Outlined.KeyboardDoubleArrowDown,
-                state.availability.retract == null, { actions.send(RackAction.RETRACT) }, Modifier.weight(1f))
+            MovementAction(stringResource(R.string.control_extend), Icons.Outlined.KeyboardDoubleArrowUp,
+                state.availability.extend == null, {
+                    // Extending in MANUAL while rain is likely is surprising: the rack will not come back in by itself.
+                    if (state.mode == RackMode.MANUAL && state.rainWarning != null) confirmExtend = true else move(RackAction.EXTEND)
+                }, Modifier.weight(1f))
+            MovementAction(stringResource(R.string.control_retract), Icons.Outlined.KeyboardDoubleArrowDown,
+                state.availability.retract == null, { move(RackAction.RETRACT) }, Modifier.weight(1f))
         }
-        NeonToggleRow("Buzzer", when {
-            !online -> "Connection unavailable · reconnect to confirm sound setting"
-            state.buzzerAvailable == false -> "Buzzer output unavailable · check device diagnostics"
-            state.mode == RackMode.AUTO && state.buzzerAutoRequired == true -> "AUTO · movement sound always on. Switch to MANUAL to choose sound."
-            state.mode == RackMode.AUTO -> "Update firmware to 1.1.6+ for mandatory AUTO movement sound."
-            state.buzzerUpdating -> "Waiting for device confirmation…"
-            state.buzzerEnabled == null -> "Requires updated ESP32 firmware (1.1.0+)"
-            state.buzzerEnabled -> "Sound enabled · toggle on to test a short beep"
-            else -> "Sound disabled"
-        }, Icons.AutoMirrored.Outlined.VolumeUp, checked = state.buzzerAvailable != false &&
+        // The reason a command was refused sits right under the buttons that were refused.
+        state.rejection?.let {
+            val text = if (it == RejectReason.DEVICE_REFUSED) state.refusal ?: stringResource(it.res()) else stringResource(it.res())
+            Row(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.Info, contentDescription = null, tint = AppColors.Warning)
+                Text(text, color = AppColors.Warning, style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+
+        NeonFeatureRow(stringResource(R.string.control_house_lights), stringResource(R.string.control_house_lights_body),
+            Icons.Outlined.Lightbulb, onHouseLights)
+        NeonToggleRow(stringResource(R.string.control_buzzer), stringResource(when {
+            !online -> R.string.control_buzzer_offline
+            state.buzzerAvailable == false -> R.string.control_buzzer_unavailable
+            state.mode == RackMode.AUTO && state.buzzerAutoRequired == true -> R.string.control_buzzer_auto
+            state.mode == RackMode.AUTO -> R.string.control_buzzer_auto_old
+            state.buzzerUpdating -> R.string.control_buzzer_waiting
+            state.buzzerEnabled == null -> R.string.control_buzzer_old
+            state.buzzerEnabled -> R.string.control_buzzer_on
+            else -> R.string.control_buzzer_off
+        }), Icons.AutoMirrored.Outlined.VolumeUp, checked = state.buzzerAvailable != false &&
                 ((state.mode == RackMode.AUTO && state.buzzerAutoRequired == true) || state.buzzerEnabled == true),
             onChange = actions::setBuzzerEnabled,
             enabled = state.mode == RackMode.MANUAL && state.connection == ConnectionState.ONLINE && state.buzzerEnabled != null && state.buzzerAvailable != false && !state.buzzerUpdating)
         state.deviceMessage?.let { Text(it, color = AppColors.Warning, style = MaterialTheme.typography.bodySmall) }
-        state.rainRaw?.let { Text("${if (online) "Rain sensor raw" else "Last rain sensor raw (stale)"}: $it · check dry/wet calibration",
+        state.rainRaw?.let { Text(stringResource(if (online) R.string.control_rain_raw else R.string.control_rain_raw_stale, it),
             style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary) }
-        state.motionReason?.let { Text("Device movement reason: " + it.lowercase().replace('_', ' '),
+        state.motionReason?.let { Text(stringResource(R.string.control_motion_reason, it.lowercase().replace('_', ' ')),
             style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary) }
-        // One stop button: the rack latches every STOP the same way, so a second,
-        // weaker "Stop" only invited choosing the wrong one under pressure.
-        EmergencyStopButton(onClick = actions::emergencyStop, modifier = Modifier.fillMaxWidth())
 
-        state.rejection?.let {
-            val text = if (it == RejectReason.DEVICE_REFUSED) state.refusal ?: stringResource(it.res()) else stringResource(it.res())
-            Text(text, color = AppColors.Warning, style = MaterialTheme.typography.bodyMedium)
-        }
-
-        NeonFeatureRow("Rain protection enabled",
-            "Confirmed rain requests retraction. Firmware safety remains independent.", Icons.Outlined.Umbrella)
+        NeonFeatureRow(stringResource(R.string.control_rain_protection), stringResource(R.string.control_rain_protection_body), Icons.Outlined.Umbrella)
         ScheduleCard(state, actions)
-        Text("The emergency stop is sent over Wi-Fi or Bluetooth. Use the physical stop if communication fails.",
-            style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+        Text(stringResource(R.string.control_stop_note), style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+    }
+
+    if (confirmExtend) {
+        val warning = state.rainWarning
+        AlertDialog(onDismissRequest = { confirmExtend = false },
+            icon = { Icon(Icons.Outlined.Umbrella, contentDescription = null, tint = AppColors.Warning) },
+            title = { Text(stringResource(R.string.control_extend_rain_title)) },
+            text = { Text(if (warning == null || warning.detected) stringResource(R.string.control_extend_rain_detected)
+                else stringResource(R.string.control_extend_rain_forecast, warning.probability ?: 0)) },
+            confirmButton = { TextButton(onClick = { confirmExtend = false; move(RackAction.EXTEND) }) {
+                Text(stringResource(R.string.control_extend_anyway), color = AppColors.Warning) } },
+            dismissButton = { TextButton(onClick = { confirmExtend = false }) { Text(stringResource(R.string.cancel)) } })
+    }
+}
+
+/** What the rack is doing right now, with progress while it moves. */
+@Composable
+private fun MotionStatus(state: ControlUiState, online: Boolean) {
+    if (!online) return
+    val moving = when {
+        state.rackState == RackState.EXTENDING || state.pendingMovement == RackState.EXTENDED -> R.string.control_extending
+        state.rackState == RackState.RETRACTING || state.pendingMovement == RackState.RETRACTED -> R.string.control_retracting
+        else -> null
+    }
+    when {
+        moving != null -> Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
+            Text(stringResource(moving), color = AppColors.Primary, fontWeight = FontWeight.SemiBold)
+            if (state.pendingMovement != null && state.rackState !in setOf(RackState.EXTENDING, RackState.RETRACTING))
+                Text(stringResource(R.string.control_waiting_state), color = AppColors.TextSecondary, style = MaterialTheme.typography.bodySmall)
+            Spacer(Modifier.height(6.dp))
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = AppColors.Primary, trackColor = AppColors.Border)
+        }
+        state.rackState == RackState.UNKNOWN -> StatusText(Icons.Outlined.HelpOutline, stringResource(R.string.control_unknown_position), AppColors.Warning)
+        state.rackState == RackState.ERROR -> StatusText(Icons.Outlined.ErrorOutline, stringResource(R.string.control_fault), AppColors.Danger)
+    }
+}
+
+/** Status shown with an icon and words, never colour alone. */
+@Composable
+private fun StatusText(icon: androidx.compose.ui.graphics.vector.ImageVector, text: String, color: androidx.compose.ui.graphics.Color, bold: Boolean = false) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(icon, contentDescription = null, tint = color)
+        Text(text, color = color, fontWeight = if (bold) FontWeight.Bold else null, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -151,11 +211,11 @@ private fun ScheduleCard(state: ControlUiState, actions: ControlActions) {
     val formatter = remember { DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT) }
 
     GlassCard(Modifier.fillMaxWidth()) {
-        Text("Schedule", style = MaterialTheme.typography.titleMedium, color = AppColors.TextPrimary, fontWeight = FontWeight.Bold)
+        Text(stringResource(R.string.schedule), style = MaterialTheme.typography.titleMedium, color = AppColors.TextPrimary, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-        FuturisticToggle("Schedule Enabled", schedule.enabled) { actions.setScheduleEnabled(it) }
-        TimeRow("Rack Out", formatter.format(schedule.extendTime)) { editing = true }
-        TimeRow("Rack In", formatter.format(schedule.retractTime)) { editing = false }
+        FuturisticToggle(stringResource(R.string.schedule_enabled), schedule.enabled) { actions.setScheduleEnabled(it) }
+        TimeRow(stringResource(R.string.schedule_out), formatter.format(schedule.extendTime)) { editing = true }
+        TimeRow(stringResource(R.string.schedule_in), formatter.format(schedule.retractTime)) { editing = false }
         Spacer(Modifier.height(8.dp))
         FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             DayOfWeek.entries.forEach { day ->
@@ -170,9 +230,9 @@ private fun ScheduleCard(state: ControlUiState, actions: ControlActions) {
         }
         Spacer(Modifier.height(8.dp))
         if (!schedule.extendTime.isBefore(schedule.retractTime)) {
-            Text("Rack-out time must be earlier than rack-in time.", color = AppColors.Danger)
+            Text(stringResource(R.string.schedule_order), color = AppColors.Danger)
         }
-        Text("Schedules run while the app process is active. Configure firmware schedules for protection when your phone is unavailable.",
+        Text(stringResource(R.string.schedule_note),
             style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
     }
 

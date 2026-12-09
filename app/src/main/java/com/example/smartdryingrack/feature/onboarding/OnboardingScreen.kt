@@ -46,9 +46,9 @@ fun OnboardingScreen(onFinish: () -> Unit, onConnect: () -> Unit) {
                 textAlign = TextAlign.Center, modifier = Modifier.padding(vertical = 8.dp))
             if (page == 0) {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TutorialSensor("30°C", stringResource(R.string.sensor_temperature), Icons.Outlined.Thermostat, Color(0xFFFF687C), Modifier.weight(1f))
-                    TutorialSensor("65%", stringResource(R.string.sensor_humidity), Icons.Outlined.WaterDrop, AppColors.Primary, Modifier.weight(1f))
-                    TutorialSensor(stringResource(R.string.sensor_no_rain), stringResource(R.string.sensor_rain_status), Icons.Outlined.Cloud, Color(0xFFB7DDFF), Modifier.weight(1f))
+                    TutorialSensor("30°C", stringResource(R.string.sensor_temperature), Icons.Outlined.Thermostat, AppColors.Temperature, Modifier.weight(1f))
+                    TutorialSensor("65%", stringResource(R.string.sensor_humidity), Icons.Outlined.WaterDrop, AppColors.Humidity, Modifier.weight(1f))
+                    TutorialSensor(stringResource(R.string.sensor_no_rain), stringResource(R.string.sensor_rain_status), Icons.Outlined.Cloud, AppColors.Humidity, Modifier.weight(1f))
                 }
                 Text(stringResource(R.string.intro_readings_note), style = MaterialTheme.typography.labelSmall, color = AppColors.TextSecondary)
             }

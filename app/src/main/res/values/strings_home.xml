@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_house_lights">House Lights</string>
+    <string name="home_house_lights_body">Six dimmable LEDs · automatic RGB status</string>
+    <string name="home_conditions">Drying conditions</string>
+    <string name="home_rain_now">Rain detected at the rack</string>
+    <string name="home_rain_forecast">Rain likely soon (%1$d%% chance)</string>
+    <string name="home_good">Good for drying</string>
+    <string name="home_no_readings">No live readings</string>
+    <string name="home_forecast">Forecast: %1$d%% chance of rain</string>
+    <string name="home_rain_status_wet">Wet</string>
+    <string name="home_auto_on">Auto mode ON</string>
+    <string name="home_auto_off">Auto mode OFF</string>
+    <string name="home_auto_on_body">Rack operates automatically</string>
+    <string name="home_auto_off_body">Manual control is selected</string>
+    <string name="home_connect">Connect rack</string>
+    <string name="home_retract">Retract rack</string>
+    <string name="home_retract_urgent">Retract now · rain</string>
+    <string name="home_moving">Rack is moving…</string>
+    <string name="home_open_controls">Open controls</string>
+    <string name="home_offline_stale">Offline · readings are stale</string>
+    <string name="home_offline_none">Offline · no readings yet</string>
+    <string name="home_dryness">Clothes dryness · %1$d%%</string>
+    <string name="home_dryness_target">Measured target: %1$d%%</string>
+    <string name="home_probably_dry">Clothes are probably dry</string>
+    <string name="home_probably_dry_body">Humidity at the rack has levelled off for 30 minutes. This is an estimate from the air, not a measurement of the clothes.</string>
+</resources>

@@ -32,8 +32,25 @@ data class HomeUiState(
     val connection: ConnectionState = ConnectionState.OFFLINE,
     val rainConfirmed: Boolean = false,
     val weather: WeatherData? = null,
-    val dryThreshold: Int = 90
-)
+    val dryThreshold: Int = 90,
+    /** Forecast chance at or above which automation treats rain as likely; null when forecasts are off. */
+    val rainThreshold: Int? = null
+) {
+    /** A forecast the user asked to use, and that says rain is likely. */
+    val rainForecast: Int? get() = weather?.takeIf { rainThreshold != null && !it.isSimulated && it.rainProbability >= rainThreshold }?.rainProbability
+}
+
+/** The one main action Home offers, chosen from what the rack is doing. */
+enum class HomePrimary { CONNECT, RETRACT, RETRACT_URGENT, MOVING, OPEN_CONTROLS }
+
+fun homePrimary(state: HomeUiState): HomePrimary = when {
+    state.connection != ConnectionState.ONLINE -> HomePrimary.CONNECT
+    state.rackState == RackState.EXTENDING || state.rackState == RackState.RETRACTING -> HomePrimary.MOVING
+    state.rackMode == RackMode.MANUAL && state.rackState in setOf(RackState.EXTENDED, RackState.STOPPED, RackState.UNKNOWN) ->
+        if (state.rainConfirmed || state.sensorData?.rainDetected == true || state.rainForecast != null) HomePrimary.RETRACT_URGENT
+        else HomePrimary.RETRACT
+    else -> HomePrimary.OPEN_CONTROLS
+}
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
@@ -64,6 +81,7 @@ class HomeViewModel @Inject constructor(
     }
 
     val uiState: StateFlow<HomeUiState> = combine(base, weather.forecast, settings.settings) { b, w, s ->
-        b.copy(weather = w, dryThreshold = s.dryThresholdPercent)
+        b.copy(weather = w, dryThreshold = s.dryThresholdPercent,
+            rainThreshold = if (s.useWeather) com.example.smartdryingrack.automation.DryingDecisionEngine.sensitivityToThreshold(s.rainSensitivity) else null)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeUiState())
 }

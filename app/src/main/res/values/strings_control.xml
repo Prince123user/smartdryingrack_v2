@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="emergency_stop">EMERGENCY STOP</string>
+    <string name="control_extend">Extend</string>
+    <string name="control_retract">Retract</string>
+    <string name="control_house_lights">House Lights</string>
+    <string name="control_house_lights_body">Control six independent dimmable LEDs</string>
+    <string name="control_lost_moving">Connection lost · movement outcome unknown</string>
+    <string name="control_unavailable">Rack connection unavailable</string>
+    <string name="control_unverified">Current movement and position cannot be verified. Check the rack before retrying a command.</string>
+    <string name="control_connection_settings">Connection settings</string>
+    <string name="control_extending">Extending…</string>
+    <string name="control_retracting">Retracting…</string>
+    <string name="control_waiting_state">Movement accepted. Waiting for the rack to report its position…</string>
+    <string name="control_unknown_position">Position is unknown. Retract is available; check the rack before extending it.</string>
+    <string name="control_fault">The rack reports a fault. Inspect it and reconnect before moving it.</string>
+    <string name="control_rain_now">Rain is detected now.</string>
+    <string name="control_rain_forecast">Rain is forecast (%1$d%%).</string>
+    <string name="control_extend_rain_title">Extend in the rain?</string>
+    <string name="control_extend_rain_detected">The rain sensor is wet. The rack will move out and your clothes may get wet. In MANUAL mode it will not retract by itself.</string>
+    <string name="control_extend_rain_forecast">Rain is forecast (%1$d%% chance). The rack will move out, and in MANUAL mode it will not retract by itself if rain starts.</string>
+    <string name="control_extend_anyway">Extend anyway</string>
+    <string name="control_buzzer">Buzzer</string>
+    <string name="control_buzzer_offline">Connection unavailable · reconnect to confirm sound setting</string>
+    <string name="control_buzzer_unavailable">Buzzer output unavailable · check device diagnostics</string>
+    <string name="control_buzzer_auto">AUTO · movement sound always on. Switch to MANUAL to choose sound.</string>
+    <string name="control_buzzer_auto_old">Update firmware to 1.1.6+ for mandatory AUTO movement sound.</string>
+    <string name="control_buzzer_waiting">Waiting for device confirmation…</string>
+    <string name="control_buzzer_old">Requires updated ESP32 firmware (1.1.0+)</string>
+    <string name="control_buzzer_on">Sound enabled · toggle on to test a short beep</string>
+    <string name="control_buzzer_off">Sound disabled</string>
+    <string name="control_rain_raw">Rain sensor raw: %1$d · check dry/wet calibration</string>
+    <string name="control_rain_raw_stale">Last rain sensor raw (stale): %1$d · check dry/wet calibration</string>
+    <string name="control_motion_reason">Device movement reason: %1$s</string>
+    <string name="control_rain_protection">Rain protection enabled</string>
+    <string name="control_rain_protection_body">Confirmed rain requests retraction. Firmware safety remains independent.</string>
+    <string name="control_stop_note">The emergency stop is sent over Wi-Fi or Bluetooth. Use the physical stop if communication fails.</string>
+    <string name="schedule">Schedule</string>
+    <string name="schedule_out">Rack Out</string>
+    <string name="schedule_in">Rack In</string>
+    <string name="schedule_order">Rack-out time must be earlier than rack-in time.</string>
+    <string name="schedule_note">Schedules run while the app process is active. Configure firmware schedules for protection when your phone is unavailable.</string>
+</resources>

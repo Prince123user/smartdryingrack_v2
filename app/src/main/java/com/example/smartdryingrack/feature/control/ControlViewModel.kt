@@ -47,7 +47,8 @@ data class ControlUiState(
     val rainRaw: Int? = null,
     val motionReason: String? = null,
     val rejection: RejectReason? = null,
-    val refusal: String? = null
+    val refusal: String? = null,
+    val rainWarning: RainWarning? = null
 )
 
 interface ControlActions {
@@ -69,8 +70,13 @@ class ControlViewModel @Inject constructor(
     private val settings: SettingsRepository,
     private val controller: com.example.smartdryingrack.data.hardware.rest.WifiRackController,
     private val bluetooth: com.example.smartdryingrack.data.hardware.ble.BleRackController,
-    private val hybrid: com.example.smartdryingrack.data.hardware.HybridRackController
+    private val hybrid: com.example.smartdryingrack.data.hardware.HybridRackController,
+    weather: com.example.smartdryingrack.data.remote.OpenMeteoWeatherRepository
 ) : ViewModel(), ControlActions {
+
+    private val rain = combine(rack.sensorData, weather.forecast, controller.rackForecast, settings.settings) { sensor, phone, rackP, s ->
+        rainWarning(sensor, phone, rackP, s)
+    }
 
     private val rejection = MutableStateFlow<RejectReason?>(null)
 
@@ -111,6 +117,7 @@ class ControlViewModel @Inject constructor(
         state.copy(buzzerEnabled = device.buzzer, buzzerAutoRequired = device.autoRequired, buzzerAvailable = device.available, buzzerUpdating = device.updating, deviceMessage = device.message,
             rainRaw = device.raw, motionReason = device.reason)
     }.combine(rack.refusal) { state, refusal -> state.copy(refusal = refusal) }
+        .combine(rain) { state, warning -> state.copy(rainWarning = warning) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ControlUiState())
 
     override fun setBuzzerEnabled(enabled: Boolean) {

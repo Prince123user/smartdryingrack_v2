@@ -35,6 +35,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -87,11 +88,23 @@ fun RackState.labelRes(): Int = when (this) {
 }
 
 @Composable
-fun ScreenColumn(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+/**
+ * Standard scrolling screen body. [footer] stays pinned below the scrolling content, for actions
+ * that must never scroll out of sight, such as the emergency stop.
+ */
+fun ScreenColumn(modifier: Modifier = Modifier, footer: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
     Box(modifier.fillMaxSize()) {
         CircuitBackground()
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = Dimens.ScreenPadding, end = Dimens.ScreenPadding, top = 16.dp, bottom = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(Dimens.Gap), content = content)
+        Column(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
+                .padding(start = Dimens.ScreenPadding, end = Dimens.ScreenPadding, top = 16.dp, bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(Dimens.Gap), content = content)
+            if (footer != null) {
+                HorizontalDivider(color = AppColors.Border)
+                Box(Modifier.fillMaxWidth().background(AppColors.Background)
+                    .padding(horizontal = Dimens.ScreenPadding, vertical = 10.dp)) { footer() }
+            }
+        }
     }
 }
 
@@ -297,7 +310,9 @@ fun EmergencyStopButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
         shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(containerColor = AppColors.Danger)
     ) {
-        Text("EMERGENCY STOP", color = Color.White, fontWeight = FontWeight.Bold)
+        Icon(Icons.Outlined.PanTool, contentDescription = null, tint = Color.White)
+        Spacer(Modifier.width(8.dp))
+        Text(stringResource(R.string.emergency_stop), color = Color.White, fontWeight = FontWeight.Bold)
     }
 }
 
