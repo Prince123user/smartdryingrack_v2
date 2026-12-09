@@ -40,12 +40,14 @@ fun HomeScreen(state: HomeUiState, onConnect: () -> Unit = {}, onControl: () -> 
     val sensors = state.sensorData?.takeIf { it.isValid }
     val online = state.connection == ConnectionState.ONLINE
     val haptic = LocalHapticFeedback.current
-    ScreenColumn {
+    ScreenColumn(wide = true) {
+      AdaptivePanes(start = {
         // 1. Is the rack connected, and how?
         DeviceConnectionCard(state.connection, onConnect)
         // 2. Where is the rack, and what is it doing?
         RackHero(state.rackState, showPosition = false)
         RackStatusCard(state.rackState, state.rainConfirmed, null)
+      }, end = {
         // 3. Is it safe to dry?
         DryingConditions(state, sensors, online)
         androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -93,6 +95,7 @@ fun HomeScreen(state: HomeUiState, onConnect: () -> Unit = {}, onControl: () -> 
             }
         }
         NeonFeatureRow(stringResource(R.string.home_house_lights), stringResource(R.string.home_house_lights_body), Icons.Outlined.Lightbulb, onHouseLights)
+      })
     }
 }
 

@@ -41,6 +41,9 @@ object AppColors {
         @Composable get() = if (LocalDarkTheme.current) DarkAppColors.BorderSubtle else LightAppColors.BorderSubtle
     val GlassSurface: Color
         @Composable get() = if (LocalDarkTheme.current) DarkAppColors.GlassSurface else LightAppColors.GlassSurface
+    /** Text and icons on filled primary surfaces (buttons, selected tabs). */
+    val OnPrimary: Color
+        @Composable get() = if (LocalDarkTheme.current) DarkAppColors.OnPrimary else LightAppColors.OnPrimary
     /** Sensor accents; always shown next to an icon and a label. */
     val Temperature: Color
         @Composable get() = if (LocalDarkTheme.current) DarkAppColors.Temperature else LightAppColors.Temperature
@@ -67,6 +70,7 @@ object DarkAppColors {
     val Border = Color(0xFF264869)
     val BorderSubtle = Color(0xFF18334C)
     val GlassSurface = Color(0xE6102438)
+    val OnPrimary = Color(0xFF00131F) // dark ink on the bright cyan gradient
     val Temperature = Color(0xFFFF687C)
     val Humidity = Color(0xFF47B8FF)
 }
@@ -90,6 +94,7 @@ object LightAppColors {
     val Border = Color(0xFFCBD5E1)
     val BorderSubtle = Color(0xFFE2E8F0)
     val GlassSurface = Color(0xCCFFFFFF)
+    val OnPrimary = Color(0xFFFFFFFF) // white on teal 0xFF007F99 is 4.6:1
     val Temperature = Color(0xFFB4233A)
     val Humidity = Color(0xFF0067A8)
 }

@@ -94,11 +94,11 @@ fun RackState.labelRes(): Int = when (this) {
  * Standard scrolling screen body. [footer] stays pinned below the scrolling content, for actions
  * that must never scroll out of sight, such as the emergency stop.
  */
-fun ScreenColumn(modifier: Modifier = Modifier, footer: (@Composable () -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
+fun ScreenColumn(modifier: Modifier = Modifier, footer: (@Composable () -> Unit)? = null, wide: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         CircuitBackground()
         // On tablets and landscape, keep a readable column width instead of stretching edge to edge.
-        Column(Modifier.fillMaxHeight().widthIn(max = Dimens.MaxContentWidth).fillMaxWidth()) {
+        Column(Modifier.fillMaxHeight().widthIn(max = if (wide) Dimens.MaxWideContentWidth else Dimens.MaxContentWidth).fillMaxWidth()) {
             Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState())
                 .padding(start = Dimens.ScreenPadding, end = Dimens.ScreenPadding, top = 16.dp, bottom = 28.dp),
                 verticalArrangement = Arrangement.spacedBy(Dimens.Gap), content = content)
@@ -268,7 +268,7 @@ fun ModeSelector(mode: RackMode, onModeChange: (RackMode) -> Unit, modifier: Mod
                     .weight(1f)
                     .heightIn(min = Dimens.MinTouch)
                     .clip(inner)
-                    .background(Brush.verticalGradient(if (selected) listOf(AppColors.Primary, AppColors.PrimaryVariant, AppColors.Card) else listOf(Color.Transparent, Color.Transparent)))
+                    .background(Brush.verticalGradient(if (selected) listOf(AppColors.Primary, AppColors.PrimaryVariant) else listOf(Color.Transparent, Color.Transparent)))
                     .border(1.dp, if (selected) AppColors.Primary else Color.Transparent, inner)
                     .selectable(selected = selected, role = Role.RadioButton, onClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -278,7 +278,7 @@ fun ModeSelector(mode: RackMode, onModeChange: (RackMode) -> Unit, modifier: Mod
             ) {
                 Text(
                     stringResource(if (m == RackMode.AUTO) R.string.mode_auto else R.string.mode_manual),
-                    color = if (selected) AppColors.TextPrimary else AppColors.TextSecondary,
+                    color = if (selected) AppColors.OnPrimary else AppColors.TextSecondary,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
                 )
             }
@@ -388,6 +388,24 @@ fun EmptyStateCard(title: String, message: String, actionLabel: String? = null, 
             ) {
                 Text(actionLabel, fontWeight = FontWeight.SemiBold)
             }
+        }
+    }
+}
+
+/**
+ * Two columns side by side when there is room (tablets, landscape), otherwise one column with
+ * [start] above [end]. Reading order stays start-then-end either way.
+ */
+@Composable
+fun AdaptivePanes(start: @Composable ColumnScope.() -> Unit, end: @Composable ColumnScope.() -> Unit) {
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (maxWidth >= Dimens.TwoPaneMinWidth) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Dimens.Gap * 2)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.Gap), content = start)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Dimens.Gap), content = end)
+            }
+        } else {
+            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(Dimens.Gap)) { start(); end() }
         }
     }
 }

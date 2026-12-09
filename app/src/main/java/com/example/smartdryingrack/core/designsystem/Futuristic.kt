@@ -119,7 +119,8 @@ fun NeonAction(label: String, icon: ImageVector, onClick: () -> Unit, enabled: B
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val trailing = icon == Icons.AutoMirrored.Outlined.ArrowForward
             if (!trailing) Icon(icon, contentDescription = null, tint = if (enabled) Color.White else AppColors.TextTertiary)
-            Text(label, color = if (enabled) AppColors.TextPrimary else AppColors.TextTertiary, fontWeight = FontWeight.Bold)
+            // White on the filled gradient in both themes; dark text on it failed contrast in the light theme.
+            Text(label, color = if (enabled) Color.White else AppColors.TextTertiary, fontWeight = FontWeight.Bold)
             if (trailing) Icon(icon, contentDescription = null, tint = if (enabled) Color.White else AppColors.TextTertiary)
         }
     }

@@ -51,6 +51,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.smartdryingrack.R
 import com.example.smartdryingrack.core.designsystem.AppColors
+import com.example.smartdryingrack.core.designsystem.AdaptivePanes
 import com.example.smartdryingrack.core.designsystem.Dimens
 import com.example.smartdryingrack.core.designsystem.EmergencyStopButton
 import com.example.smartdryingrack.core.designsystem.FuturisticToggle
@@ -96,7 +97,8 @@ fun ControlScreen(state: ControlUiState, actions: ControlActions, onHouseLights:
         actions.send(action)
     }
     // Emergency stop is pinned below the scrolling content so it can never scroll out of sight.
-    ScreenColumn(footer = { EmergencyStopButton(onClick = actions::emergencyStop, modifier = Modifier.fillMaxWidth()) }) {
+    ScreenColumn(wide = true, footer = { EmergencyStopButton(onClick = actions::emergencyStop, modifier = Modifier.fillMaxWidth()) }) {
+      AdaptivePanes(start = {
         ModeSelector(state.mode, actions::setMode, Modifier.fillMaxWidth())
 
         if (!online) {
@@ -113,6 +115,7 @@ fun ControlScreen(state: ControlUiState, actions: ControlActions, onHouseLights:
             StatusText(Icons.Outlined.Umbrella, if (warning.detected) stringResource(R.string.control_rain_now)
                 else stringResource(R.string.control_rain_forecast, warning.probability ?: 0), AppColors.Warning)
         }
+      }, end = {
 
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             MovementAction(stringResource(R.string.control_extend), Icons.Outlined.KeyboardDoubleArrowUp,
@@ -157,6 +160,7 @@ fun ControlScreen(state: ControlUiState, actions: ControlActions, onHouseLights:
         NeonFeatureRow(stringResource(R.string.control_rain_protection), stringResource(R.string.control_rain_protection_body), Icons.Outlined.Umbrella)
         ScheduleCard(state, actions)
         Text(stringResource(R.string.control_stop_note), style = MaterialTheme.typography.bodySmall, color = AppColors.TextSecondary)
+      })
     }
 
     if (confirmExtend) {

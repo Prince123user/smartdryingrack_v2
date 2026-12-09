@@ -77,7 +77,7 @@ class NavigationRenderTest {
         compose.onNodeWithText("Rack connection").assertExists()
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithContentDescription("Settings").performClick()
-        compose.onNodeWithText("ESP32 rack").assertExists()
+        compose.onNode(hasText("Device Settings") and hasClickAction()).assertExists()
         capture("06-settings", "Settings")
         compose.onNode(hasText("Appearance") and hasClickAction()).performScrollTo().performClick()
         compose.onNodeWithText("Midnight cyan").assertExists()
@@ -149,7 +149,7 @@ class NavigationRenderTest {
             }
             compose.onNodeWithText("Week").performClick()
             compose.onNodeWithContentDescription("Settings").performClick()
-            compose.onNodeWithText("ESP32 rack").assertExists()
+            compose.onNode(hasText("Device Settings") and hasClickAction()).assertExists()
             compose.onNodeWithContentDescription("Back").performClick()
             assertTab("History")
             // Settings also exposes the tabs, including a direct return to History.

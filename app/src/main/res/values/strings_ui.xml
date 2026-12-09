@@ -186,4 +186,8 @@
     <string name="remote_connected_through">Connected through %1$s</string>
     <string name="remote_connecting_to">Connecting to %1$s…</string>
     <string name="settings_version">Version %1$s · Wi-Fi, Bluetooth and remote</string>
+    <string name="settings_device_row">%1$s · Wi-Fi, Bluetooth, access token and remote access</string>
+    <string name="settings_automation_row">Rain protection, forecast and sensor calibration</string>
+    <string name="settings_notifications_row">Phone alerts and background monitoring</string>
+    <string name="settings_about">About</string>
 </resources>

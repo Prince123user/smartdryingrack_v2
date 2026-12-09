@@ -9,6 +9,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import com.example.smartdryingrack.BuildConfig
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -39,19 +41,26 @@ fun SettingsScreen(settings: AutomationSettings = AutomationSettings(), connecti
             showPosition = false,
             modifier = Modifier.heightIn(min = 170.dp, max = 225.dp)
         )
+        // One row per destination, grouped: Device, Automation, Notifications, Appearance, About.
         SettingsSection(stringResource(R.string.settings_device))
-        NeonFeatureRow(stringResource(R.string.settings_esp32_rack), settings.deviceName, Icons.Outlined.Memory, onNavigateDevice)
         DeviceConnectionCard(connection, onNavigateDevice)
-        NeonFeatureRow(stringResource(R.string.settings_rain_protection), stringResource(R.string.settings_connected_sensor_protection_and_device), Icons.Outlined.Umbrella, onNavigateAutomation)
-        NeonFeatureRow(stringResource(R.string.notifications), stringResource(R.string.settings_in_app_alerts_and_persistent), Icons.Outlined.Notifications, onNavigateNotifications)
-        NeonFeatureRow(stringResource(R.string.settings_temperature_unit), stringResource(R.string.settings_celsius_c), Icons.Outlined.Thermostat)
+        NeonFeatureRow(stringResource(R.string.device_settings_device_settings),
+            stringResource(R.string.settings_device_row, settings.deviceName), Icons.Outlined.Memory, onNavigateDevice)
+        SettingsSection(stringResource(R.string.automation_settings_automation))
+        NeonFeatureRow(stringResource(R.string.automation_settings_automation), stringResource(R.string.settings_automation_row),
+            Icons.Outlined.Umbrella, onNavigateAutomation)
+        SettingsSection(stringResource(R.string.notifications))
+        NeonFeatureRow(stringResource(R.string.notification_settings_notification_settings), stringResource(R.string.settings_notifications_row),
+            Icons.Outlined.Notifications, onNavigateNotifications)
+        SettingsSection(stringResource(R.string.appearance_settings_appearance))
         NeonFeatureRow(stringResource(R.string.appearance_settings_appearance), if (settings.darkTheme) stringResource(R.string.settings_midnight_cyan_theme) else stringResource(R.string.settings_light_theme), Icons.Outlined.Palette, onNavigateAppearance)
-        NeonFeatureRow(stringResource(R.string.device_settings_device_settings), stringResource(R.string.settings_address_wi_fi_status_and), Icons.Outlined.Settings, onNavigateDevice)
-        NeonFeatureRow(stringResource(R.string.automation_settings_automation), stringResource(R.string.settings_manage_rain_protection_and_sensor), Icons.Outlined.Tune, onNavigateAutomation)
-        NeonFeatureRow(stringResource(R.string.notification_settings_notification_settings), stringResource(R.string.settings_customize_alerts_and_events), Icons.Outlined.Notifications, onNavigateNotifications)
+        SettingsSection(stringResource(R.string.settings_about))
         NeonFeatureRow(stringResource(R.string.settings_about_smart_drying_rack), stringResource(R.string.settings_version, BuildConfig.VERSION_NAME), Icons.Outlined.Info, onNavigateAbout)
     }
 }
 
 @Composable
-private fun SettingsSection(title: String) { Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary) }
+private fun SettingsSection(title: String) {
+    Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = AppColors.Primary,
+        modifier = Modifier.padding(top = 4.dp).semantics { heading() })
+}
